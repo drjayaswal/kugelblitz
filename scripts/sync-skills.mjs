@@ -13,16 +13,17 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
-const SKILLS_DIR = path.join(ROOT, "skills")
-const CLI = path.join(ROOT, "scripts", "penguin.mjs")
-const MARKER = "by `npm run skills:sync` in the penguin repo"
+const SKILLS_DIR = path.join(ROOT, ".data", "skills")
+const CLI = path.join(ROOT, "scripts", "kugelblitz.mjs")
+const MARKER = "by `npm run skills:sync` in the kugelblitz repo"
 const force = process.argv.includes("--force")
 const withPermissions = process.argv.includes("--permissions")
 
-const config = JSON.parse(readFileSync(path.join(ROOT, "penguin.config.json"), "utf8"))
+const config = JSON.parse(readFileSync(path.join(ROOT, "kugelblitz.config.json"), "utf8"))
 
 function render(template, vars) {
-  return template.replace(/\{\{([A-Z_]+)\}\}/g, (match, name) => {
+  return template.replace(/\{\{([A-Z_]+)\}\}/g, (match, originalName) => {
+    const name = /_(CLI|DIR)$/.test(originalName) ? originalName.replace(/^[A-Z]+_/, "KUGELBLITZ_") : originalName
     const value = vars[name]
     if (value === undefined) throw new Error(`No value for ${match}`)
     return Array.isArray(value) ? value.map((line) => `- ${line}`).join("\n") : String(value)
@@ -37,11 +38,11 @@ async function updateSettings(repoDir) {
   const permissions = (settings.permissions ??= {})
   const allow = (permissions.allow ??= [])
   const dirs = (permissions.additionalDirectories ??= [])
-  const penguinData = path.join(ROOT, ".penguin")
-  for (const rule of [`Bash(node ${CLI} *)`, `Edit(/${penguinData}/**)`, `Read(/${penguinData}/**)`]) {
+  const kugelblitzData = path.join(ROOT, ".data", ".kugelblitz")
+  for (const rule of [`Bash(node ${CLI} *)`, `Edit(/${kugelblitzData}/**)`, `Read(/${kugelblitzData}/**)`]) {
     if (!allow.includes(rule)) allow.push(rule)
   }
-  if (!dirs.includes(penguinData)) dirs.push(penguinData)
+  if (!dirs.includes(kugelblitzData)) dirs.push(kugelblitzData)
 
   await fs.mkdir(path.dirname(file), { recursive: true })
   await fs.writeFile(file, JSON.stringify(settings, null, 2) + "\n")
@@ -52,7 +53,7 @@ const skills = (await fs.readdir(SKILLS_DIR, { withFileTypes: true }))
   .map((entry) => entry.name)
 
 for (const [key, repo] of Object.entries(config.repos)) {
-  const repoDir = path.resolve(ROOT, process.env[`PENGUIN_${key.toUpperCase()}_PATH`] || repo.path)
+  const repoDir = path.resolve(ROOT, process.env[`KUGELBLITZ_${key.toUpperCase()}_PATH`] || repo.path)
   if (!existsSync(path.join(repoDir, ".git"))) {
     console.log(`skip ${repo.name}: no git repo at ${repoDir}`)
     continue
@@ -62,8 +63,8 @@ for (const [key, repo] of Object.entries(config.repos)) {
     ...repo.skills,
     REPO_KEY: key,
     REPO_NAME: repo.name,
-    PENGUIN_CLI: CLI,
-    PENGUIN_DIR: ROOT,
+    KUGELBLITZ_CLI: CLI,
+    KUGELBLITZ_DIR: ROOT,
   }
 
   for (const skill of skills) {
@@ -83,6 +84,6 @@ for (const [key, repo] of Object.entries(config.repos)) {
 
   if (withPermissions) {
     await updateSettings(repoDir)
-    console.log(`allowed ${repo.name} to use the penguin CLI and .penguin/`)
+    console.log(`allowed ${repo.name} to use the kugelblitz CLI and .kugelblitz/`)
   }
 }

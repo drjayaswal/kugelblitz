@@ -7,9 +7,9 @@
     "build": "next build",
     "start": "next start -p 3000",
     "lint": "eslint",
-    "import:legacy": "node --env-file=.env.local scripts/import-legacy.mjs",
+    "import:legacy": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/import-legacy.mjs",
     "skills:sync": "node scripts/sync-skills.mjs",
-    "penguin": "node scripts/penguin.mjs"
+    "kugelblitz": "node scripts/kugelblitz.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.1.0",

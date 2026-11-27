@@ -8,7 +8,7 @@ export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl
 
                                                                    
-  if (pathname === "/penguin" || pathname.startsWith("/penguin/")) {
+  if (pathname === "/kugelblitz" || pathname.startsWith("/kugelblitz/")) {
     return new NextResponse(null, { status: 404 })
   }
 

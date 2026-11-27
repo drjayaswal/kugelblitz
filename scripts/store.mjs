@@ -38,8 +38,8 @@ export function localIso(date) {
 }
 
 export function createStore(root) {
-  const dataDir = path.join(root, ".penguin", "data");
-  const reviewsDir = path.join(root, ".penguin", "reviews");
+  const dataDir = path.join(root, ".data", ".kugelblitz", "data");
+  const reviewsDir = path.join(root, ".data", ".kugelblitz", "reviews");
 
   const checkKind = (kind) => {
     if (!KIND_PATTERN.test(kind)) throw new Error(`Invalid kind "${kind}"`);

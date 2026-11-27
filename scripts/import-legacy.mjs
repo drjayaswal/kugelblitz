@@ -8,8 +8,8 @@ if (!login || !repository || !["frontend", "backend"].includes(legacyRepo) || fl
   process.exit(1)
 }
 if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required")
-const reviews = JSON.parse(await readFile(resolve(".penguin/data", legacyRepo, "howismycommit.json"), "utf8"))
-const todos = flags.includes("--include-shared-todos") ? JSON.parse(await readFile(resolve(".penguin/data/todos.json"), "utf8")) : []
+const reviews = JSON.parse(await readFile(resolve(".data/.kugelblitz/data", legacyRepo, "howismycommit.json"), "utf8"))
+const todos = flags.includes("--include-shared-todos") ? JSON.parse(await readFile(resolve(".data/.kugelblitz/data/todos.json"), "utf8")) : []
 if (!Array.isArray(reviews) || !Array.isArray(todos)) throw new Error("Expected arrays in legacy data")
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL })
 const client = await pool.connect()
@@ -27,7 +27,7 @@ try {
   let evidenceCount = 0
   if (flags.includes("--include-test-evidence")) {
     for (const folder of ["screenshots", "responses", "data"]) {
-      const directory = resolve("testing/test-evidence", folder)
+      const directory = resolve(".data/testing/test-evidence", folder)
       for (const entry of await readdir(directory, { withFileTypes: true })) {
         if (!entry.isFile()) continue
         const content = await readFile(resolve(directory, entry.name))
