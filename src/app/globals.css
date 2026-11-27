@@ -2,6 +2,10 @@
 @tailwind components;
 @tailwind utilities;
 
+strong, b {
+  font-weight: 400;
+}
+
 input:focus, textarea:focus, select:focus {
   outline: none;
   box-shadow: none;

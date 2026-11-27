@@ -100,7 +100,7 @@ export function RepoTabsWrapper({ repo }: RepoTabsWrapperProps) {
                     
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold">{repo.fullName}</h1>
+          <h1 className="text-2xl font-normal">{repo.fullName}</h1>
           {details?.description && (
             <p className="mt-1 text-sm text-muted-foreground">{details.description}</p>
           )}
@@ -118,7 +118,7 @@ export function RepoTabsWrapper({ repo }: RepoTabsWrapperProps) {
             href={details.html_url}
             target="_blank"
             rel="noreferrer"
-            className="flex shrink-0 items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium hover:bg-accent"
+            className="flex shrink-0 items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-normal hover:bg-accent"
           >
             <ExternalLinkIcon className="size-3.5" />
             Open on GitHub
@@ -214,7 +214,7 @@ export function RepoTabsWrapper({ repo }: RepoTabsWrapperProps) {
                     />
                   )}
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">{subject}</p>
+                    <p className="truncate text-sm font-normal">{subject}</p>
                     {body && (
                       <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{body}</p>
                     )}
@@ -251,7 +251,7 @@ export function RepoTabsWrapper({ repo }: RepoTabsWrapperProps) {
                   className="shrink-0 rounded-full"
                 />
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium">{c.login}</p>
+                  <p className="text-sm font-normal">{c.login}</p>
                   <p className="text-xs text-muted-foreground">{c.contributions} commits</p>
                 </div>
               </div>
@@ -278,7 +278,7 @@ function StatCard({
         {icon}
         {label}
       </div>
-      <p className="text-2xl font-bold">{value}</p>
+      <p className="text-2xl font-normal">{value}</p>
     </Card>
   )
 }
@@ -286,7 +286,7 @@ function StatCard({
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="space-y-3">
-      <h2 className="text-sm font-semibold">{title}</h2>
+      <h2 className="text-sm font-normal">{title}</h2>
       {children}
     </div>
   )

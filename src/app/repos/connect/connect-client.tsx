@@ -65,7 +65,7 @@ export function ConnectReposClient({ repos }: ConnectReposClientProps) {
             className="flex items-center gap-4 rounded-xl border bg-card px-4 py-3"
           >
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-semibold">{repo.full_name}</p>
+              <p className="truncate text-sm font-normal">{repo.full_name}</p>
               <p className="truncate text-xs text-muted-foreground">
                 {repo.description ?? "No description"}
                 {repo.language ? ` · ${repo.language}` : ""}
@@ -81,7 +81,7 @@ export function ConnectReposClient({ repos }: ConnectReposClientProps) {
                 type="button"
                 onClick={() => connect(repo)}
                 disabled={connecting === repo.id || pending}
-                className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-50"
+                className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-normal text-white transition-colors hover:bg-blue-700 disabled:opacity-50"
               >
                 {connecting === repo.id ? "Connecting…" : "Connect"}
               </button>

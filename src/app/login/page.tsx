@@ -20,7 +20,7 @@ export default function LoginPage({
             className="mx-auto mb-2 size-20 object-contain"
             priority
           />
-          <h1 className="text-2xl font-bold tracking-tight">Kugelblitz</h1>
+          <h1 className="text-2xl font-normal tracking-tight">Kugelblitz</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             Your connected repository workspace
           </p>

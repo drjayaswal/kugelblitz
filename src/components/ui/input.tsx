@@ -25,7 +25,7 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
           name={name}
           className={cn(
             inputStyles,
-            "file:border-0 file:bg-transparent file:text-sm file:font-medium",
+            "file:border-0 file:bg-transparent file:text-sm file:font-normal",
             props.readOnly && "cursor-not-allowed bg-accent/30",
             error && "border-destructive",
             prefixIcon && "pl-8",

@@ -7,7 +7,7 @@ import * as React from "react"
 import { Spinner } from "@/components/ui/spinner"
 import { cn } from "@/lib/utils"
 const buttonVariants = cva(
-  "inline-flex items-center justify-center rounded-md text-sm font-medium ring-offset-background outline-none focus-visible:ring-2 ring-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 active:scale-[0.98] duration-150 gap-1.5 disabled:scale-100 [&>svg]:size-4",
+  "inline-flex items-center justify-center rounded-md text-sm font-normal ring-offset-background outline-none focus-visible:ring-2 ring-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 active:scale-[0.98] duration-150 gap-1.5 disabled:scale-100 [&>svg]:size-4",
   {
     variants: {
       variant: {

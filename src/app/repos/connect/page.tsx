@@ -42,7 +42,7 @@ async function ConnectRepoContent() {
           </svg>
         </Link>
         <div>
-          <h1 className="text-xl font-bold">Choose a repository</h1>
+          <h1 className="text-xl font-normal">Choose a repository</h1>
           <p className="text-sm text-muted-foreground">
             Select a GitHub repository to connect to Kugelblitz.
           </p>

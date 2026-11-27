@@ -25,7 +25,7 @@ async function SkillsContent() {
       <div className="flex-1 overflow-y-auto">
         <div className="mx-auto max-w-4xl space-y-6 p-6">
           <div>
-            <h1 className="text-xl font-bold">Skills</h1>
+            <h1 className="text-xl font-normal">Skills</h1>
             <p className="text-sm text-muted-foreground">
               Markdown notes and playbooks you can reference or export.
             </p>
