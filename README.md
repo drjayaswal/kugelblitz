@@ -4,11 +4,14 @@ Kugelblitz is a GitHub repository activity dashboard. Sign in with GitHub, separ
 
 ## Setup
 
-1. Install Node.js, PostgreSQL, and dependencies with `npm install`.
-2. Create a PostgreSQL database and run `psql "$DATABASE_URL" -f db/schema.sql`. The schema also adds the new columns to an existing compatible database.
-3. Copy `.env.example` to `.env.local` and set the database URL, application URL, GitHub OAuth credentials, and a randomly generated 32-byte hexadecimal `TOKEN_ENCRYPTION_KEY`.
-4. Create a GitHub OAuth app with homepage `http://localhost:3000` and callback `http://localhost:3000/auth/callback`. Replace the origin for deployment.
-5. Run `npm run dev` and visit http://localhost:3000.
+1. Install Node.js and dependencies with `npm install` or `bun install`.
+2. In Supabase, open **Connect** and copy the PostgreSQL connection string. For an IPv4 network, use the session pooler; for serverless deployments, use the transaction pooler. Download the project's database CA certificate from its database settings.
+3. Copy `.env.example` to `.env.local`. Set `DATABASE_URL` to the connection string and add `sslmode=verify-full` and `sslrootcert` pointing to the CA certificate (URL-encode the certificate path). Set the application URL, GitHub OAuth credentials, and a stable, randomly generated 32-byte hexadecimal `TOKEN_ENCRYPTION_KEY`.
+4. Run `psql "$DATABASE_URL" -f db/schema.sql` with the same database URL loaded in your shell, or run `db/schema.sql` in the Supabase SQL Editor. This creates the application tables and denies public Data API roles access to them. The app uses a trusted server-side PostgreSQL connection and its existing GitHub sign-in; it does not use Supabase Auth.
+5. Create a GitHub OAuth app with homepage `http://localhost:3000` and callback `http://localhost:3000/auth/callback`. Replace the origin for deployment.
+6. Run `npm run dev` or `bun dev` and visit http://localhost:3000.
+
+The database connection string and CA certificate are server configuration. Do not put the connection string in a `NEXT_PUBLIC_` variable or commit it. A fresh Supabase database does not contain data from Neon; transfer existing data separately if needed. The database role used by the app must own these tables or have appropriate privileges and bypass row-level security, since user authorization is enforced by the app.
 
 GitHub sign-in requests profile access. Connecting repositories separately requests GitHub's OAuth `repo` scope, which grants broad access to private repositories; the user then chooses which repositories to display. GitHub OAuth apps do not restrict this scope to individual selected repositories. Tokens are encrypted with AES-256-GCM using `TOKEN_ENCRYPTION_KEY`; keep this key safe and stable, as changing it makes existing tokens unreadable. Users must reconnect after rotating the key.
 
