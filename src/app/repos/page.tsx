@@ -35,7 +35,7 @@ async function ReposContent() {
           </div>
             <a
               href="/repos/connect"
-              className="flex w-full items-center justify-start gap-2 rounded-xl border border-dashed bg-background px-4 py-2 text-sm font-normal text-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+              className="flex w-fit items-center justify-start gap-2 rounded-xl border border-dashed bg-background px-4 py-2 text-sm font-normal text-foreground"
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden>
                 <path d="M12 5v14M5 12h14" />

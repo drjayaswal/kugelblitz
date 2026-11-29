@@ -137,7 +137,7 @@ export function SkillsClient({ initialSkills }: SkillsClientProps) {
         <Button
           variant="outline"
           onClick={() => setCreating(true)}
-          className="w-full justify-start gap-2 rounded-xl border-dashed"
+          className="w-fit justify-start gap-2 rounded-xl border-dashed hover:bg-background"
         >
           <PlusIcon className="size-4" />
           New skill
