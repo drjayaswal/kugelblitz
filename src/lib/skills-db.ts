@@ -1,4 +1,6 @@
-import { query, withTx } from "./db"
+import { and, asc, eq, ne, sql } from "drizzle-orm"
+import { db } from "./db"
+import { skills } from "@/db/schema"
 
 export interface Skill {
   id: number
@@ -9,125 +11,77 @@ export interface Skill {
   updatedAt: string
 }
 
+const skillColumns = {
+  id: skills.id,
+  userId: skills.userId,
+  name: skills.name,
+  content: skills.content,
+  createdAt: skills.createdAt,
+  updatedAt: skills.updatedAt,
+}
+
 export async function getUserSkills(userId: number): Promise<Skill[]> {
-  const rows = await query<{
-    id: number
-    user_id: number
-    name: string
-    content: string
-    created_at: string
-    updated_at: string
-  }>(
-    `SELECT id, user_id, name, content, created_at, updated_at
-     FROM skills
-     WHERE user_id = $1
-     ORDER BY name ASC`,
-    [userId],
-  )
-  return rows.map((r) => ({
-    id: r.id,
-    userId: r.user_id,
-    name: r.name,
-    content: r.content,
-    createdAt: r.created_at,
-    updatedAt: r.updated_at,
-  }))
+  return db
+    .select(skillColumns)
+    .from(skills)
+    .where(eq(skills.userId, userId))
+    .orderBy(asc(skills.name))
 }
 
 export async function getSkill(userId: number, skillId: number): Promise<Skill | null> {
-  const rows = await query<{
-    id: number
-    user_id: number
-    name: string
-    content: string
-    created_at: string
-    updated_at: string
-  }>(
-    `SELECT id, user_id, name, content, created_at, updated_at
-     FROM skills WHERE id = $1 AND user_id = $2`,
-    [skillId, userId],
-  )
-  if (rows.length === 0) return null
-  const r = rows[0]
-  return {
-    id: r.id,
-    userId: r.user_id,
-    name: r.name,
-    content: r.content,
-    createdAt: r.created_at,
-    updatedAt: r.updated_at,
-  }
+  const rows = await db
+    .select(skillColumns)
+    .from(skills)
+    .where(and(eq(skills.id, skillId), eq(skills.userId, userId)))
+  return rows[0] ?? null
 }
 
 export async function createSkill(userId: number, name: string, content: string): Promise<Skill> {
-  return withTx(async (client) => {
-    const existing = await client.query<{ id: number }>(
-      `SELECT id FROM skills WHERE user_id = $1 AND name = $2`,
-      [userId, name],
-    )
-    if (existing.rows.length > 0) {
+  return db.transaction(async (tx) => {
+    const existing = await tx
+      .select({ id: skills.id })
+      .from(skills)
+      .where(and(eq(skills.userId, userId), eq(skills.name, name)))
+
+    if (existing.length > 0) {
       throw new Error(`A skill named "${name}" already exists`)
     }
-    const inserted = await client.query<{
-      id: number
-      user_id: number
-      name: string
-      content: string
-      created_at: string
-      updated_at: string
-    }>(
-      `INSERT INTO skills (user_id, name, content) VALUES ($1, $2, $3)
-       RETURNING id, user_id, name, content, created_at, updated_at`,
-      [userId, name, content],
-    )
-    const r = inserted.rows[0]
-    return {
-      id: r.id,
-      userId: r.user_id,
-      name: r.name,
-      content: r.content,
-      createdAt: r.created_at,
-      updatedAt: r.updated_at,
-    }
+
+    const [inserted] = await tx
+      .insert(skills)
+      .values({ userId, name, content })
+      .returning(skillColumns)
+    return inserted
   })
 }
 
-export async function updateSkill(userId: number, skillId: number, name: string, content: string): Promise<Skill> {
-  return withTx(async (client) => {
-                                                 
-    const conflict = await client.query<{ id: number }>(
-      `SELECT id FROM skills WHERE user_id = $1 AND name = $2 AND id != $3`,
-      [userId, name, skillId],
-    )
-    if (conflict.rows.length > 0) {
+export async function updateSkill(
+  userId: number,
+  skillId: number,
+  name: string,
+  content: string,
+): Promise<Skill> {
+  return db.transaction(async (tx) => {
+    const conflict = await tx
+      .select({ id: skills.id })
+      .from(skills)
+      .where(and(eq(skills.userId, userId), eq(skills.name, name), ne(skills.id, skillId)))
+
+    if (conflict.length > 0) {
       throw new Error(`A skill named "${name}" already exists`)
     }
-    const updated = await client.query<{
-      id: number
-      user_id: number
-      name: string
-      content: string
-      created_at: string
-      updated_at: string
-    }>(
-      `UPDATE skills SET name = $1, content = $2, updated_at = now()
-       WHERE id = $3 AND user_id = $4
-       RETURNING id, user_id, name, content, created_at, updated_at`,
-      [name, content, skillId, userId],
-    )
-    if (updated.rows.length === 0) throw new Error("Skill not found")
-    const r = updated.rows[0]
-    return {
-      id: r.id,
-      userId: r.user_id,
-      name: r.name,
-      content: r.content,
-      createdAt: r.created_at,
-      updatedAt: r.updated_at,
-    }
+
+    const updated = await tx
+      .update(skills)
+      .set({ name, content, updatedAt: sql`now()` })
+      .where(and(eq(skills.id, skillId), eq(skills.userId, userId)))
+      .returning(skillColumns)
+
+    if (updated.length === 0) throw new Error("Skill not found")
+    return updated[0]
   })
 }
 
 export async function deleteSkill(userId: number, skillId: number): Promise<void> {
-  await query(`DELETE FROM skills WHERE id = $1 AND user_id = $2`, [skillId, userId])
+  await db.delete(skills).where(and(eq(skills.id, skillId), eq(skills.userId, userId)))
 }

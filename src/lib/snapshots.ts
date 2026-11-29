@@ -1,9 +1,10 @@
-import { query } from "./db"
+import { db } from "./db"
+import { repositorySnapshots } from "@/db/schema"
 
-                                                                          
 export async function saveSnapshot(repositoryId: number, kind: string, payload: unknown) {
-  await query(
-    "INSERT INTO repository_snapshots (repository_id, kind, payload) VALUES ($1, $2, $3::jsonb)",
-    [repositoryId, kind, JSON.stringify(payload)],
-  )
+  await db.insert(repositorySnapshots).values({
+    repositoryId,
+    kind,
+    payload,
+  })
 }

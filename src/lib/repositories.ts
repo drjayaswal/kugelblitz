@@ -1,4 +1,6 @@
-import { query, withTx } from "./db"
+import { and, desc, eq, isNull, sql } from "drizzle-orm"
+import { db } from "./db"
+import { repositories } from "@/db/schema"
 
 export interface Repository {
   id: number
@@ -9,29 +11,21 @@ export interface Repository {
   connectedAt: string
 }
 
+const repoColumns = {
+  id: repositories.id,
+  userId: repositories.userId,
+  githubId: repositories.githubId,
+  fullName: repositories.fullName,
+  defaultBranch: repositories.defaultBranch,
+  connectedAt: repositories.connectedAt,
+}
+
 export async function getUserRepositories(userId: number): Promise<Repository[]> {
-  const rows = await query<{
-    id: number
-    user_id: number
-    github_id: number
-    full_name: string
-    default_branch: string | null
-    connected_at: string
-  }>(
-    `SELECT id, user_id, github_id, full_name, default_branch, connected_at
-     FROM repositories
-     WHERE user_id = $1 AND disconnected_at IS NULL
-     ORDER BY connected_at DESC`,
-    [userId],
-  )
-  return rows.map((r) => ({
-    id: r.id,
-    userId: r.user_id,
-    githubId: r.github_id,
-    fullName: r.full_name,
-    defaultBranch: r.default_branch,
-    connectedAt: r.connected_at,
-  }))
+  return db
+    .select(repoColumns)
+    .from(repositories)
+    .where(and(eq(repositories.userId, userId), isNull(repositories.disconnectedAt)))
+    .orderBy(desc(repositories.connectedAt))
 }
 
 export async function connectRepository(
@@ -40,90 +34,46 @@ export async function connectRepository(
   fullName: string,
   defaultBranch: string | null,
 ): Promise<Repository> {
-  return withTx(async (client) => {
-    const existing = await client.query<{ id: number }>(
-      `SELECT id FROM repositories WHERE user_id = $1 AND github_id = $2`,
-      [userId, githubId],
-    )
-    if (existing.rows.length > 0) {
-      const updated = await client.query<{
-        id: number
-        user_id: number
-        github_id: number
-        full_name: string
-        default_branch: string | null
-        connected_at: string
-      }>(
-        `UPDATE repositories
-         SET full_name = $1, default_branch = $2, disconnected_at = NULL
-         WHERE user_id = $3 AND github_id = $4
-         RETURNING id, user_id, github_id, full_name, default_branch, connected_at`,
-        [fullName, defaultBranch, userId, githubId],
-      )
-      const r = updated.rows[0]
-      return {
-        id: r.id,
-        userId: r.user_id,
-        githubId: r.github_id,
-        fullName: r.full_name,
-        defaultBranch: r.default_branch,
-        connectedAt: r.connected_at,
-      }
+  return db.transaction(async (tx) => {
+    const existing = await tx
+      .select({ id: repositories.id })
+      .from(repositories)
+      .where(and(eq(repositories.userId, userId), eq(repositories.githubId, githubId)))
+
+    if (existing.length > 0) {
+      const [updated] = await tx
+        .update(repositories)
+        .set({ fullName, defaultBranch, disconnectedAt: null })
+        .where(and(eq(repositories.userId, userId), eq(repositories.githubId, githubId)))
+        .returning(repoColumns)
+      return updated
     }
-    const inserted = await client.query<{
-      id: number
-      user_id: number
-      github_id: number
-      full_name: string
-      default_branch: string | null
-      connected_at: string
-    }>(
-      `INSERT INTO repositories (user_id, github_id, full_name, default_branch)
-       VALUES ($1, $2, $3, $4)
-       RETURNING id, user_id, github_id, full_name, default_branch, connected_at`,
-      [userId, githubId, fullName, defaultBranch],
-    )
-    const r = inserted.rows[0]
-    return {
-      id: r.id,
-      userId: r.user_id,
-      githubId: r.github_id,
-      fullName: r.full_name,
-      defaultBranch: r.default_branch,
-      connectedAt: r.connected_at,
-    }
+
+    const [inserted] = await tx
+      .insert(repositories)
+      .values({ userId, githubId, fullName, defaultBranch })
+      .returning(repoColumns)
+    return inserted
   })
 }
 
 export async function disconnectRepository(userId: number, repoId: number): Promise<void> {
-  await query(
-    `UPDATE repositories SET disconnected_at = now() WHERE id = $1 AND user_id = $2`,
-    [repoId, userId],
-  )
+  await db
+    .update(repositories)
+    .set({ disconnectedAt: sql`now()` })
+    .where(and(eq(repositories.id, repoId), eq(repositories.userId, userId)))
 }
 
 export async function getRepository(userId: number, repoId: number): Promise<Repository | null> {
-  const rows = await query<{
-    id: number
-    user_id: number
-    github_id: number
-    full_name: string
-    default_branch: string | null
-    connected_at: string
-  }>(
-    `SELECT id, user_id, github_id, full_name, default_branch, connected_at
-     FROM repositories
-     WHERE id = $1 AND user_id = $2 AND disconnected_at IS NULL`,
-    [repoId, userId],
-  )
-  if (rows.length === 0) return null
-  const r = rows[0]
-  return {
-    id: r.id,
-    userId: r.user_id,
-    githubId: r.github_id,
-    fullName: r.full_name,
-    defaultBranch: r.default_branch,
-    connectedAt: r.connected_at,
-  }
+  const rows = await db
+    .select(repoColumns)
+    .from(repositories)
+    .where(
+      and(
+        eq(repositories.id, repoId),
+        eq(repositories.userId, userId),
+        isNull(repositories.disconnectedAt),
+      ),
+    )
+  return rows[0] ?? null
 }
