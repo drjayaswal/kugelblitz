@@ -1,6 +1,8 @@
 import { createClient } from "@/lib/supabase/server"
 import { connection } from "next/server"
-import { query } from "./db"
+import { sql } from "drizzle-orm"
+import { db } from "./db"
+import { users } from "@/db/schema"
 
 export interface SessionUser {
   /** Internal DB user id (from our users table) */
@@ -37,35 +39,37 @@ export async function getSession(): Promise<SessionUser | null> {
   if (!githubId) return null
 
   // Upsert the user row so it always exists (handles first sign-in and updates)
-  const rows = await query<{
-    id: number
-    github_id: number
-    github_login: string
-    avatar_url: string | null
-  }>(
-    `INSERT INTO users (supabase_id, github_id, github_login, avatar_url)
-     VALUES ($1, $2, $3, $4)
-     ON CONFLICT (github_id) DO UPDATE
-       SET supabase_id  = EXCLUDED.supabase_id,
-           github_login = EXCLUDED.github_login,
-           avatar_url   = EXCLUDED.avatar_url,
-           updated_at   = now()
-     RETURNING id, github_id, github_login, avatar_url`,
-    [
-      user.id,
+  const rows = await db
+    .insert(users)
+    .values({
+      supabaseId: user.id,
       githubId,
-      user.user_metadata?.user_name ?? user.user_metadata?.preferred_username ?? "",
-      user.user_metadata?.avatar_url ?? null,
-    ],
-  )
+      githubLogin: user.user_metadata?.user_name ?? user.user_metadata?.preferred_username ?? "",
+      avatarUrl: user.user_metadata?.avatar_url ?? null,
+    })
+    .onConflictDoUpdate({
+      target: users.githubId,
+      set: {
+        supabaseId: user.id,
+        githubLogin: user.user_metadata?.user_name ?? user.user_metadata?.preferred_username ?? "",
+        avatarUrl: user.user_metadata?.avatar_url ?? null,
+        updatedAt: sql`now()`,
+      },
+    })
+    .returning({
+      id: users.id,
+      githubId: users.githubId,
+      githubLogin: users.githubLogin,
+      avatarUrl: users.avatarUrl,
+    })
 
   if (rows.length === 0) return null
   const row = rows[0]
   return {
     id: row.id,
-    githubId: row.github_id,
-    githubLogin: row.github_login,
-    avatarUrl: row.avatar_url,
+    githubId: row.githubId,
+    githubLogin: row.githubLogin,
+    avatarUrl: row.avatarUrl,
     supabaseId: user.id,
   }
 }

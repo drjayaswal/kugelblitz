@@ -1,5 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto"
-import { query } from "./db"
+import { eq, sql } from "drizzle-orm"
+import { db } from "./db"
+import { users } from "@/db/schema"
 
 function key() {
   const value = process.env.TOKEN_ENCRYPTION_KEY ?? ""
@@ -12,12 +14,18 @@ export async function storeGithubToken(userId: number, token: string) {
   const cipher = createCipheriv("aes-256-gcm", key(), iv)
   const encrypted = Buffer.concat([cipher.update(token, "utf8"), cipher.final()])
   const value = ["v1", iv.toString("hex"), cipher.getAuthTag().toString("hex"), encrypted.toString("hex")].join(":")
-  await query("UPDATE users SET github_access_token = $1, updated_at = now() WHERE id = $2", [value, userId])
+  await db
+    .update(users)
+    .set({ githubAccessToken: value, updatedAt: sql`now()` })
+    .where(eq(users.id, userId))
 }
 
 export async function getGithubToken(userId: number): Promise<string | null> {
-  const rows = await query<{ github_access_token: string | null }>("SELECT github_access_token FROM users WHERE id = $1", [userId])
-  const value = rows[0]?.github_access_token
+  const rows = await db
+    .select({ githubAccessToken: users.githubAccessToken })
+    .from(users)
+    .where(eq(users.id, userId))
+  const value = rows[0]?.githubAccessToken
   if (!value) return null
   const [version, iv, tag, encrypted] = value.split(":")
   if (version !== "v1" || !iv || !tag || !encrypted) throw new Error("Stored GitHub token is not encrypted; reconnect your account")
