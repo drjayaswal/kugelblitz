@@ -16,12 +16,14 @@ const lexend = Lexend({ subsets: ["latin"], display: "swap" })
 export const metadata: Metadata = {
   title: "Kugelblitz",
   description: "A workspace for exploring repository activity.",
+  manifest: "/favicons/site.webmanifest",
   icons: {
     icon: [
-      { url: "/favicon-96x96.png", sizes: "96x96", type: "image/png" },
-      { url: "/favicon.svg", type: "image/svg+xml" },
+      { url: "/favicons/favicon-96x96.png", sizes: "96x96", type: "image/png" },
+      { url: "/favicons/favicon.svg", type: "image/svg+xml" },
     ],
-    shortcut: "/favicon.ico",
+    shortcut: "/favicons/favicon.ico",
+    apple: "/favicons/apple-touch-icon.png",
   },
 }
 
