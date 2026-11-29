@@ -1,6 +1,9 @@
-import { Pool, type PoolClient } from "pg"
+import { drizzle } from "drizzle-orm/node-postgres"
+import { Pool } from "pg"
+import * as schema from "@/db/schema"
 
 let _pool: Pool | null = null
+let _db: ReturnType<typeof drizzle<typeof schema>> | null = null
 
 export function getPool(): Pool {
   if (!_pool) {
@@ -11,29 +14,17 @@ export function getPool(): Pool {
   return _pool
 }
 
-                                                                           
-export async function withTx<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
-  const pool = getPool()
-  const client = await pool.connect()
-  try {
-    await client.query("BEGIN")
-    const result = await fn(client)
-    await client.query("COMMIT")
-    return result
-  } catch (err) {
-    await client.query("ROLLBACK")
-    throw err
-  } finally {
-    client.release()
+export function getDb() {
+  if (!_db) {
+    _db = drizzle(getPool(), { schema })
   }
+  return _db
 }
 
-                                                                    
-export async function query<T extends object = Record<string, unknown>>(
-  sql: string,
-  values?: unknown[],
-): Promise<T[]> {
-  const pool = getPool()
-  const result = await pool.query<T>(sql, values)
-  return result.rows
-}
+export const db = new Proxy({} as ReturnType<typeof drizzle<typeof schema>>, {
+  get(_target, prop) {
+    const instance = getDb()
+    const value = Reflect.get(instance, prop, instance)
+    return typeof value === "function" ? value.bind(instance) : value
+  },
+})
