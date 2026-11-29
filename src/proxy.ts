@@ -1,39 +1,27 @@
-import { NextResponse } from "next/server"
-import type { NextRequest } from "next/server"
+import { updateSession } from "@/lib/supabase/middleware"
+import { NextResponse, type NextRequest } from "next/server"
 
-                                            
-const PUBLIC_PATHS = ["/login", "/auth/"]
-
-export function proxy(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl
 
-                                                                   
-  if (pathname === "/kugelblitz" || pathname.startsWith("/kugelblitz/")) {
+  if (process.env.NODE_ENV === "production" && (pathname === "/kugelblitz" || pathname.startsWith("/kugelblitz/"))) {
     return new NextResponse(null, { status: 404 })
   }
 
-                                         
-  const isPublic =
-    PUBLIC_PATHS.some((p) => pathname.startsWith(p)) ||
-    pathname.startsWith("/_next/") ||
-    pathname === "/favicon.ico" ||
-    pathname === "/kugelblitz.png" ||
-    pathname.startsWith("/favicon") ||
-    pathname === "/"
-
-  if (isPublic) {
-    return NextResponse.next()
-  }
-
-  const token = request.cookies.get("kgb_session")?.value
-  if (!token) {
-    return NextResponse.redirect(new URL("/login", request.url))
-  }
-
-                                                      
-  return NextResponse.next()
+  return await updateSession(request)
 }
 
+export default proxy
+
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon|public).*)"],
+  matcher: [
+    /*
+     * Match all request paths except:
+     * - _next/static (static files)
+     * - _next/image (image optimization)
+     * - favicon.ico, sitemap.xml, robots.txt (metadata)
+     * - public folder files (images, icons, etc.)
+     */
+    "/((?!_next/static|_next/image|favicon.ico|sitemap.xml|robots.txt|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+  ],
 }
