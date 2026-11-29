@@ -45,3 +45,4 @@ certificates
 
 *.tmp
 /.data/
+/.localstorage
