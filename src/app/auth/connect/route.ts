@@ -2,7 +2,11 @@ import { NextResponse } from "next/server"
 import { randomBytes } from "node:crypto"
 import { getSession } from "@/lib/auth"
 
-                                                                                      
+/**
+ * Initiates GitHub OAuth to request `repo` access for repository analysis.
+ * This is separate from sign-in OAuth — it stores a GitHub access token with
+ * repository permissions so we can read commit data etc.
+ */
 export async function GET() {
   const session = await getSession()
   if (!session) {
@@ -19,8 +23,7 @@ export async function GET() {
   const appUrl = process.env.APP_URL ?? "http://localhost:3000"
   const params = new URLSearchParams({
     client_id: clientId,
-    redirect_uri: `${appUrl}/auth/callback`,
-                                                             
+    redirect_uri: `${appUrl}/auth/connect/callback`,
     scope: "repo read:user",
     state,
   })

@@ -1,34 +1,33 @@
+import { createClient } from "@/lib/supabase/server"
 import { NextResponse } from "next/server"
-import { exchangeCode, getGithubUser } from "@/lib/github"
-import { upsertUser, createSession, setSessionCookie } from "@/lib/auth"
-import { cookies } from "next/headers"
-import { GET as connectCallback } from "../connect/callback/route"
 
+/**
+ * Supabase Auth callback — exchanges the OAuth code for a session.
+ * Supabase handles PKCE verification and cookie setup automatically.
+ * After this, getSession() / supabase.auth.getUser() will work everywhere.
+ */
 export async function GET(request: Request) {
   const appUrl = process.env.APP_URL ?? "http://localhost:3000"
   const { searchParams } = new URL(request.url)
   const code = searchParams.get("code")
-  const state = searchParams.get("state")
+  const error = searchParams.get("error")
 
-  const cookieStore = await cookies()
-  if (state && state === cookieStore.get("connect_state")?.value) return connectCallback(request)
-  const savedState = cookieStore.get("oauth_state")?.value
+  if (error) {
+    console.error("OAuth callback error from provider:", error, searchParams.get("error_description"))
+    return NextResponse.redirect(`${appUrl}/login?error=oauth_failed`)
+  }
 
-  if (!code || !state || !savedState || state !== savedState) {
+  if (!code) {
     return NextResponse.redirect(`${appUrl}/login?error=invalid_state`)
   }
 
-  cookieStore.delete("oauth_state")
+  const supabase = await createClient()
+  const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code)
 
-  try {
-    const accessToken = await exchangeCode(code)
-    const githubUser = await getGithubUser(accessToken)
-    const userId = await upsertUser(githubUser.id, githubUser.login, githubUser.avatar_url)
-    const token = await createSession(userId)
-    await setSessionCookie(token)
-    return NextResponse.redirect(`${appUrl}/`)
-  } catch (err) {
-    console.error("OAuth callback error:", err)
+  if (exchangeError) {
+    console.error("Code exchange error:", exchangeError)
     return NextResponse.redirect(`${appUrl}/login?error=oauth_failed`)
   }
+
+  return NextResponse.redirect(`${appUrl}/`)
 }

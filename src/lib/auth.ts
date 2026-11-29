@@ -1,110 +1,79 @@
-import { cookies } from "next/headers"
-import { createHash, randomBytes } from "node:crypto"
-import { query, withTx } from "./db"
+import { createClient } from "@/lib/supabase/server"
+import { connection } from "next/server"
+import { query } from "./db"
 
 export interface SessionUser {
+  /** Internal DB user id (from our users table) */
   id: number
   githubId: number
   githubLogin: string
   avatarUrl: string | null
+  /** Supabase Auth UUID (sub) */
+  supabaseId: string
 }
 
-const SESSION_COOKIE = "kgb_session"
-const SESSION_TTL_DAYS = 30
-
-function hashToken(token: string): Buffer {
-  return createHash("sha256").update(token).digest()
-}
-
-export function generateToken(): string {
-  return randomBytes(32).toString("hex")
-}
-
-export async function createSession(userId: number): Promise<string> {
-  const token = generateToken()
-  const tokenHash = hashToken(token)
-  const expiresAt = new Date(Date.now() + SESSION_TTL_DAYS * 24 * 60 * 60 * 1000)
-
-  await query(
-    `INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)`,
-    [tokenHash, userId, expiresAt],
-  )
-
-  return token
-}
-
+/**
+ * Returns the currently signed-in user by reading the Supabase Auth session.
+ * Supabase Auth is the source of truth for authentication; we look up the
+ * matching row in our `users` table using the GitHub user id stored in
+ * user_metadata during the OAuth callback.
+ */
 export async function getSession(): Promise<SessionUser | null> {
-  const cookieStore = await cookies()
-  const token = cookieStore.get(SESSION_COOKIE)?.value
-  if (!token) return null
+  await connection()
+  const supabase = await createClient()
+  const {
+    data: { user },
+    error,
+  } = await supabase.auth.getUser()
 
-  const tokenHash = hashToken(token)
+  if (error || !user) return null
+
+  const githubId = user.user_metadata?.provider_id
+    ? Number(user.user_metadata.provider_id)
+    : user.user_metadata?.user_name
+      ? null
+      : null
+
+  if (!githubId) return null
+
+  // Upsert the user row so it always exists (handles first sign-in and updates)
   const rows = await query<{
-    user_id: number
+    id: number
     github_id: number
     github_login: string
     avatar_url: string | null
   }>(
-    `SELECT u.id as user_id, u.github_id, u.github_login, u.avatar_url
-     FROM sessions s
-     JOIN users u ON u.id = s.user_id
-     WHERE s.token_hash = $1 AND s.expires_at > now()`,
-    [tokenHash],
+    `INSERT INTO users (supabase_id, github_id, github_login, avatar_url)
+     VALUES ($1, $2, $3, $4)
+     ON CONFLICT (github_id) DO UPDATE
+       SET supabase_id  = EXCLUDED.supabase_id,
+           github_login = EXCLUDED.github_login,
+           avatar_url   = EXCLUDED.avatar_url,
+           updated_at   = now()
+     RETURNING id, github_id, github_login, avatar_url`,
+    [
+      user.id,
+      githubId,
+      user.user_metadata?.user_name ?? user.user_metadata?.preferred_username ?? "",
+      user.user_metadata?.avatar_url ?? null,
+    ],
   )
 
   if (rows.length === 0) return null
   const row = rows[0]
   return {
-    id: row.user_id,
+    id: row.id,
     githubId: row.github_id,
     githubLogin: row.github_login,
     avatarUrl: row.avatar_url,
+    supabaseId: user.id,
   }
 }
 
-export async function setSessionCookie(token: string) {
-  const cookieStore = await cookies()
-  cookieStore.set(SESSION_COOKIE, token, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    maxAge: SESSION_TTL_DAYS * 24 * 60 * 60,
-    path: "/",
-  })
-}
-
-export async function clearSessionCookie() {
-  const cookieStore = await cookies()
-  cookieStore.delete(SESSION_COOKIE)
-}
-
-export async function deleteSession() {
-  const cookieStore = await cookies()
-  const token = cookieStore.get(SESSION_COOKIE)?.value
-  if (token) {
-    const tokenHash = hashToken(token)
-    await query(`DELETE FROM sessions WHERE token_hash = $1`, [tokenHash]).catch(() => null)
-  }
-  cookieStore.delete(SESSION_COOKIE)
-}
-
-export async function upsertUser(githubId: number, githubLogin: string, avatarUrl: string | null): Promise<number> {
-  return withTx(async (client) => {
-    const existing = await client.query<{ id: number }>(
-      `SELECT id FROM users WHERE github_id = $1`,
-      [githubId],
-    )
-    if (existing.rows.length > 0) {
-      await client.query(
-        `UPDATE users SET github_login = $1, avatar_url = $2, updated_at = now() WHERE github_id = $3`,
-        [githubLogin, avatarUrl, githubId],
-      )
-      return existing.rows[0].id
-    }
-    const inserted = await client.query<{ id: number }>(
-      `INSERT INTO users (github_id, github_login, avatar_url) VALUES ($1, $2, $3) RETURNING id`,
-      [githubId, githubLogin, avatarUrl],
-    )
-    return inserted.rows[0].id
-  })
+/**
+ * Sign out the current user from Supabase Auth.
+ */
+export async function signOut(): Promise<void> {
+  const supabase = await createClient()
+  await supabase.auth.signOut()
 }

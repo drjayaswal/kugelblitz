@@ -4,6 +4,10 @@ import { getSession } from "@/lib/auth"
 import { cookies } from "next/headers"
 import { storeGithubToken } from "@/lib/github-token"
 
+/**
+ * Handles the callback for the GitHub *repository* OAuth flow (separate from
+ * sign-in). Stores the access token with `repo` scope so we can read commits.
+ */
 export async function GET(request: Request) {
   const appUrl = process.env.APP_URL ?? "http://localhost:3000"
   const { searchParams } = new URL(request.url)
@@ -27,8 +31,8 @@ export async function GET(request: Request) {
   try {
     const accessToken = await exchangeCode(code)
     const githubUser = await getGithubUser(accessToken)
-    if (String(githubUser.id) !== String(session.githubId)) throw new Error("GitHub account does not match the signed-in user")
-                                                           
+    if (String(githubUser.id) !== String(session.githubId))
+      throw new Error("GitHub account does not match the signed-in user")
     await storeGithubToken(session.id, accessToken)
     return NextResponse.redirect(`${appUrl}/repos/connect`)
   } catch (err) {

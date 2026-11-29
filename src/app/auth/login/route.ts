@@ -1,35 +1,26 @@
+import { createClient } from "@/lib/supabase/server"
 import { NextResponse } from "next/server"
-import { randomBytes } from "node:crypto"
-import { getSession } from "@/lib/auth"
 
-                                                  
+/**
+ * Initiates GitHub OAuth via Supabase Auth.
+ * Supabase handles state generation, PKCE, and cookie management automatically.
+ */
 export async function GET() {
-  const session = await getSession()
-  if (session) {
-    return NextResponse.redirect(new URL("/", process.env.APP_URL ?? "http://localhost:3000"))
-  }
-
-  const state = randomBytes(16).toString("hex")
-  const clientId = process.env.GITHUB_CLIENT_ID
-  if (!clientId) {
-    return NextResponse.json({ error: "GITHUB_CLIENT_ID not configured" }, { status: 500 })
-  }
-
+  const supabase = await createClient()
   const appUrl = process.env.APP_URL ?? "http://localhost:3000"
-  const params = new URLSearchParams({
-    client_id: clientId,
-    redirect_uri: `${appUrl}/auth/callback`,
-    scope: "read:user user:email",
-    state,
+
+  const { data, error } = await supabase.auth.signInWithOAuth({
+    provider: "github",
+    options: {
+      redirectTo: `${appUrl}/auth/callback`,
+      scopes: "read:user user:email",
+    },
   })
 
-  const response = NextResponse.redirect(`https://github.com/login/oauth/authorize?${params}`)
-  response.cookies.set("oauth_state", state, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    maxAge: 600,
-    path: "/",
-  })
-  return response
+  if (error || !data.url) {
+    console.error("OAuth init error:", error)
+    return NextResponse.redirect(`${appUrl}/login?error=oauth_init_failed`)
+  }
+
+  return NextResponse.redirect(data.url)
 }

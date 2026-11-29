@@ -2,6 +2,13 @@
 
 import { useEffect, useState } from "react"
 
+const ERROR_MESSAGES: Record<string, string> = {
+  invalid_state: "Authentication state mismatch. Please try again.",
+  oauth_failed: "GitHub authentication failed. Please try again.",
+  oauth_init_failed: "Could not start GitHub login. Please try again.",
+  connect_failed: "Failed to connect GitHub account. Please try again.",
+}
+
 export function AuthError({ error }: { error: string }) {
   const [visible, setVisible] = useState(true)
   useEffect(() => {
@@ -15,7 +22,10 @@ export function AuthError({ error }: { error: string }) {
   }, [error])
 
   if (!visible) return null
-  return <div role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm text-destructive">
-    {error === "invalid_state" ? "Authentication state mismatch. Please try again." : error === "oauth_failed" ? "GitHub authentication failed. Please try again." : "Something went wrong. Please try again."}
-  </div>
+  const message = ERROR_MESSAGES[error] ?? "Something went wrong. Please try again."
+  return (
+    <div role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm text-destructive">
+      {message}
+    </div>
+  )
 }
