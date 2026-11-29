@@ -30,7 +30,7 @@ async function ConnectRepoContent() {
   return (
     <div className="h-dvh overflow-y-auto">
       <Nav user={session} />
-      <div className="mx-auto max-w-3xl space-y-6 p-6">
+      <div className="mx-auto max-w-3xl space-y-6 p-6 pt-24">
       <div className="flex items-center gap-3">
         <Link
           href="/repos"

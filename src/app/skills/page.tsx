@@ -22,7 +22,7 @@ async function SkillsContent() {
   return (
     <div className="flex h-dvh flex-col overflow-hidden">
       <Nav user={session} />
-      <div className="flex-1 overflow-y-auto">
+      <div className="flex-1 overflow-y-auto pt-20">
         <div className="mx-auto max-w-4xl space-y-6 p-6">
           <div>
             <h1 className="text-xl font-normal">Skills</h1>
