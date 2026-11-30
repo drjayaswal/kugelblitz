@@ -192,9 +192,53 @@ export function TodosTab() {
     queryFn: async (): Promise<TodoItem[]> => (await (await fetch("/kugelblitz/api/todos")).json()).todos,
   })
   const mutation = useMutation({
-    mutationFn: ({ method, body }: { method: string; body: object }) => send(method, body),
-    onSuccess: () => client.invalidateQueries({ queryKey: ["todos"] }),
-    onError: (error) => toast.error(error.message),
+    mutationFn: ({ method, body }: { method: string; body: Record<string, unknown> }) => send(method, body),
+    onMutate: async ({ method, body }) => {
+      await client.cancelQueries({ queryKey: ["todos"] })
+      const previous = client.getQueryData<TodoItem[]>(["todos"]) ?? []
+      const now = new Date().toISOString()
+
+      if (method === "POST") {
+        const tempTodo: TodoItem = {
+          id: `temp-${Date.now()}`,
+          text: String(body.text ?? "").trim(),
+          status: (body.status as TodoStatus) ?? "todo",
+          createdAt: now,
+          doneAt: body.status === "done" ? now : null,
+        }
+        client.setQueryData<TodoItem[]>(["todos"], [tempTodo, ...previous])
+      } else if (method === "PATCH") {
+        client.setQueryData<TodoItem[]>(["todos"], (curr = []) =>
+          curr.map((item) =>
+            item.id === body.id
+              ? {
+                  ...item,
+                  status: (body.status as TodoStatus) ?? item.status,
+                  doneAt: body.status === "done" ? now : null,
+                }
+              : item,
+          ),
+        )
+      } else if (method === "DELETE") {
+        client.setQueryData<TodoItem[]>(["todos"], (curr = []) =>
+          curr.filter((item) => item.id !== body.id),
+        )
+      }
+
+      return { previous }
+    },
+    onError: (error, vars, ctx) => {
+      if (ctx?.previous) {
+        client.setQueryData<TodoItem[]>(["todos"], ctx.previous)
+      }
+      toast.error(error.message || "Could not save todo — reverted", {
+        action: {
+          label: "Retry",
+          onClick: () => mutation.mutate(vars),
+        },
+      })
+    },
+    onSettled: () => client.invalidateQueries({ queryKey: ["todos"] }),
   })
 
   const all = useMemo(() => query.data ?? [], [query.data])

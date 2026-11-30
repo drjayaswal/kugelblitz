@@ -12,7 +12,7 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          "bg-primary disabled:hover:bg-primary text-primary-foreground hover:bg-primary/90 dark:shadow-[inset_0px_2px_2px_rgba(255,255,255,0.28),0px_2px_6px_rgba(0,0,0,0.06)]",
+          "bg-white text-foreground/50 hover:text-foreground",
         destructive:
           "bg-destructive disabled:hover:bg-destructive text-destructive-foreground hover:bg-destructive/90 dark:shadow-[inset_0px_2px_2px_rgba(255,255,255,0.18),0px_2px_6px_rgba(0,0,0,0.06)]",
         outline:

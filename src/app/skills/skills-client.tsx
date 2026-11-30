@@ -96,32 +96,89 @@ export function SkillsClient({ initialSkills }: SkillsClientProps) {
   const createMutation = useMutation({
     mutationFn: ({ name, content }: { name: string; content: string }) =>
       apiSkills("POST", { name, content }),
+    onMutate: async ({ name, content }) => {
+      await qc.cancelQueries({ queryKey: ["skills"] })
+      const previous = qc.getQueryData<Skill[]>(["skills"]) ?? skills
+      const now = new Date().toISOString()
+      const tempSkill: Skill = {
+        id: -Date.now(),
+        userId: previous[0]?.userId ?? 0,
+        name,
+        content,
+        createdAt: now,
+        updatedAt: now,
+      }
+      setCreating(false)
+      qc.setQueryData<Skill[]>(["skills"], [tempSkill, ...previous])
+      return { previous }
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["skills"] })
-      setCreating(false)
       toast.success("Skill created")
     },
-    onError: (err: Error) => toast.error(err.message),
+    onError: (err: Error, vars, ctx) => {
+      if (ctx?.previous) qc.setQueryData(["skills"], ctx.previous)
+      toast.error("Could not create skill — reverted", {
+        description: err.message,
+        action: { label: "Retry", onClick: () => createMutation.mutate(vars) },
+      })
+    },
   })
 
   const updateMutation = useMutation({
     mutationFn: ({ id, name, content }: { id: number; name: string; content: string }) =>
       apiSkills("PUT", { id, name, content }),
+    onMutate: async ({ id, name, content }) => {
+      await qc.cancelQueries({ queryKey: ["skills"] })
+      const previous = qc.getQueryData<Skill[]>(["skills"]) ?? skills
+      const now = new Date().toISOString()
+      setEditingId(null)
+      qc.setQueryData<Skill[]>(["skills"], (curr = previous) =>
+        curr.map((s) => (s.id === id ? { ...s, name, content, updatedAt: now } : s)),
+      )
+      return { previous }
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["skills"] })
-      setEditingId(null)
-      toast.success("Skill updated")
+      toast.success("Skill saved")
     },
-    onError: (err: Error) => toast.error(err.message),
+    onError: (err: Error, vars, ctx) => {
+      if (ctx?.previous) qc.setQueryData(["skills"], ctx.previous)
+      toast.error("Could not update skill — reverted", {
+        description: err.message,
+        action: { label: "Retry", onClick: () => updateMutation.mutate(vars) },
+      })
+    },
   })
 
   const deleteMutation = useMutation({
-    mutationFn: (id: number) => apiSkills("DELETE", undefined, `id=${id}`),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["skills"] })
-      toast.success("Skill deleted")
+    mutationFn: (skill: Skill) => apiSkills("DELETE", undefined, `id=${skill.id}`),
+    onMutate: async (skill) => {
+      await qc.cancelQueries({ queryKey: ["skills"] })
+      const previous = qc.getQueryData<Skill[]>(["skills"]) ?? skills
+      qc.setQueryData<Skill[]>(["skills"], (curr = previous) =>
+        curr.filter((s) => s.id !== skill.id),
+      )
+      return { previous }
     },
-    onError: (err: Error) => toast.error(err.message),
+    onSuccess: (_res, deleted) => {
+      qc.invalidateQueries({ queryKey: ["skills"] })
+      toast("Skill deleted", {
+        description: deleted.name,
+        action: {
+          label: "Undo",
+          onClick: () =>
+            createMutation.mutate({ name: deleted.name, content: deleted.content }),
+        },
+      })
+    },
+    onError: (err: Error, skill, ctx) => {
+      if (ctx?.previous) qc.setQueryData(["skills"], ctx.previous)
+      toast.error("Could not delete skill — restored", {
+        description: err.message,
+        action: { label: "Retry", onClick: () => deleteMutation.mutate(skill) },
+      })
+    },
   })
 
   return (
@@ -192,9 +249,7 @@ export function SkillsClient({ initialSkills }: SkillsClientProps) {
                     <button
                       type="button"
                       title="Delete"
-                      onClick={() => {
-                        if (confirm(`Delete "${skill.name}"?`)) deleteMutation.mutate(skill.id)
-                      }}
+                      onClick={() => deleteMutation.mutate(skill)}
                       className="flex items-center gap-1 rounded-lg p-1.5 text-xs text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                     >
                       <Trash2Icon className="size-3.5" />
