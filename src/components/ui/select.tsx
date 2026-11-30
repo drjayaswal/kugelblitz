@@ -255,7 +255,7 @@ export const Select = forwardRef<any, SelectProps>(
           placeholder: () => placeholderStyles,
           input: () => selectInputStyles,
           valueContainer: () => valueContainerStyles,
-          singleValue: () => singleValueStyles,
+          singleValue: (state) => cn(singleValueStyles, props.classNames?.singleValue?.(state)),
           multiValue: () => multiValueStyles,
           multiValueLabel: () => multiValueLabelStyles,
           multiValueRemove: () => multiValueRemoveStyles,
@@ -347,8 +347,9 @@ const Option = (props: OptionProps) => {
         onMouseMove={undefined}
         onMouseOver={undefined}
         className={cn(
-          "group mb-1 flex items-center gap-2 rounded px-3 py-1.5 text-sm hover:bg-popover-foreground/10",
+          "group mb-1 flex items-center gap-2 rounded px-3 py-1.5 text-sm hover:bg-popover-foreground/10 cursor-pointer",
           props.isFocused && "bg-popover-foreground/5",
+          !props.isMulti && props.isSelected && "bg-blue-600/10 text-blue-600 hover:bg-blue-600/15",
           props.isDisabled && "line-through",
         )}>
         {props.isMulti ? (
@@ -371,7 +372,7 @@ const Option = (props: OptionProps) => {
         ) : (
           <>
             {props.children}
-            {props.isSelected && <CheckIcon className="ml-auto size-4 shrink-0" />}
+            {props.isSelected && <CheckIcon className="ml-auto size-4 shrink-0 text-blue-600" />}
           </>
         )}
       </div>

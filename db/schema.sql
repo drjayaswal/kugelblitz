@@ -74,6 +74,19 @@ CREATE TABLE IF NOT EXISTS skills (
 );
 CREATE INDEX IF NOT EXISTS skills_user_id_idx ON skills(user_id);
 
+-- ─── User AI Configs ──────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS user_ai_configs (
+  id                BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id           BIGINT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+  provider          TEXT   NOT NULL CHECK (provider IN ('openai', 'anthropic', 'gemini', 'custom')),
+  model             TEXT   NOT NULL,
+  base_url          TEXT,
+  api_key_encrypted TEXT   NOT NULL,
+  key_last4         TEXT   NOT NULL,
+  created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at        TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 -- ─── Migrations (safe to run on existing DB) ──────────────────────────────────
 ALTER TABLE repositories ADD COLUMN IF NOT EXISTS disconnected_at TIMESTAMPTZ;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS github_access_token TEXT;

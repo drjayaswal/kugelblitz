@@ -131,3 +131,21 @@ export const skills = pgTable(
     index("skills_user_id_idx").on(table.userId),
   ],
 )
+
+export const userAiConfigs = pgTable(
+  "user_ai_configs",
+  {
+    id: bigint({ mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    userId: bigint("user_id", { mode: "number" })
+      .notNull()
+      .unique()
+      .references(() => users.id, { onDelete: "cascade" }),
+    provider: text().$type<"openai" | "anthropic" | "gemini" | "custom">().notNull(),
+    model: text().notNull(),
+    baseUrl: text("base_url"),
+    apiKeyEncrypted: text("api_key_encrypted").notNull(),
+    keyLast4: text("key_last4").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+  },
+)
