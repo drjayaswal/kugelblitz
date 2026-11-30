@@ -1,20 +1,13 @@
 import { NextResponse } from "next/server"
 import { getSession } from "@/lib/auth"
 import { getRepository } from "@/lib/repositories"
-import { saveSnapshot } from "@/lib/snapshots"
+import { getLatestSnapshot, saveSnapshot } from "@/lib/snapshots"
 import { getGithubToken } from "@/lib/github-token"
-
-async function githubFetch(path: string, token: string | null) {
-  const headers: Record<string, string> = {
-    Accept: "application/vnd.github+json",
-  }
-  if (token) headers.Authorization = `Bearer ${token}`
-  return fetch(`https://api.github.com${path}`, { headers })
-}
+import { fetchGithubApi, githubErrorPayload } from "@/lib/github"
 
 type Params = { params: Promise<{ id: string }> }
 
-export async function GET(_req: Request, { params }: Params) {
+export async function GET(req: Request, { params }: Params) {
   const session = await getSession()
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
 
@@ -22,9 +15,17 @@ export async function GET(_req: Request, { params }: Params) {
   const repo = await getRepository(session.id, Number(id))
   if (!repo) return NextResponse.json({ error: "Not found" }, { status: 404 })
 
+  const { searchParams } = new URL(req.url)
+  if (searchParams.get("cached") === "1") {
+    const cached = await getLatestSnapshot(repo.id, "details")
+    if (cached) return NextResponse.json(cached.payload)
+  }
+
   const token = await getGithubToken(session.id)
-  const res = await githubFetch(`/repos/${repo.fullName}`, token)
-  if (!res.ok) return NextResponse.json({ error: "GitHub API error" }, { status: res.status })
+  const res = await fetchGithubApi(`https://api.github.com/repos/${repo.fullName}`, token)
+  if (!res.ok) {
+    return NextResponse.json(await githubErrorPayload(res), { status: res.status })
+  }
 
   const data = await res.json()
   await saveSnapshot(repo.id, "details", data)

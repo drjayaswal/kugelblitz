@@ -93,3 +93,38 @@ export async function getRepoDetails(accessToken: string, fullName: string): Pro
   if (!res.ok) return null
   return res.json() as Promise<GithubRepo>
 }
+
+/**
+ * Fetches a GitHub REST API URL with optional bearer token.
+ * If GitHub responds 401 for an expired/revoked token, retries anonymously once
+ * so public repositories still load seamlessly.
+ */
+export async function fetchGithubApi(
+  url: string,
+  token: string | null,
+): Promise<Response> {
+  const baseHeaders: Record<string, string> = {
+    Accept: "application/vnd.github+json",
+  }
+  const res = await fetch(url, {
+    headers: token ? { ...baseHeaders, Authorization: `Bearer ${token}` } : baseHeaders,
+  })
+  if (res.status === 401 && token) {
+    const anonRes = await fetch(url, { headers: baseHeaders })
+    if (anonRes.ok || anonRes.status === 204) {
+      return anonRes
+    }
+    return res
+  }
+  return res
+}
+
+export async function githubErrorPayload(res: Response) {
+  const body = (await res.json().catch(() => null)) as { message?: string } | null
+  const message =
+    typeof body?.message === "string" && body.message.trim()
+      ? body.message
+      : `GitHub API error (${res.status})`
+  const code = res.status === 401 ? "GITHUB_RECONNECT_REQUIRED" : "GITHUB_API_ERROR"
+  return { error: message, code }
+}
