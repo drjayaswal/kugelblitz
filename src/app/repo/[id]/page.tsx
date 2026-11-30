@@ -1,6 +1,9 @@
+import { Suspense } from "react"
 import { getSession } from "@/lib/auth"
 import { getRepository } from "@/lib/repositories"
+import { getUserAiConfigPublic } from "@/lib/ai-config"
 import { redirect, notFound } from "next/navigation"
+import { LoadingIndicatorView } from "@/components/loading-indicator-view"
 import { RepoView } from "./_components/repo-view"
 import type { Metadata } from "next"
 
@@ -8,11 +11,17 @@ interface Props {
   params: Promise<{ id: string }>
 }
 
-export async function generateMetadata(): Promise<Metadata> {
-  return { title: "Repository – Kugelblitz" }
+export const metadata: Metadata = { title: "Repository – Kugelblitz" }
+
+export default function RepoPage({ params }: Props) {
+  return (
+    <Suspense fallback={<LoadingIndicatorView />}>
+      <RepoContent params={params} />
+    </Suspense>
+  )
 }
 
-export default async function RepoPage({ params }: Props) {
+async function RepoContent({ params }: Props) {
   const session = await getSession()
   if (!session) redirect("/login")
 
@@ -20,8 +29,11 @@ export default async function RepoPage({ params }: Props) {
   const repoId = Number(id)
   if (isNaN(repoId)) notFound()
 
-  const repo = await getRepository(session.id, repoId)
+  const [repo, aiConfig] = await Promise.all([
+    getRepository(session.id, repoId),
+    getUserAiConfigPublic(session.id),
+  ])
   if (!repo) notFound()
 
-  return <RepoView repo={repo} user={session} />
+  return <RepoView repo={repo} user={session} hasAiKey={aiConfig.configured} />
 }

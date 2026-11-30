@@ -9,13 +9,18 @@ import { RepositoryRecords } from "./repository-records"
 interface RepoViewProps {
   repo: Repository
   user: SessionUser
+  hasAiKey?: boolean
 }
 
-export function RepoView({ repo, user }: RepoViewProps) {
+export function RepoView({ repo, user, hasAiKey = false }: RepoViewProps) {
   return (
     <div className="flex h-dvh flex-col overflow-hidden">
       <Nav user={user} currentRepo={repo} />
-      <RepoTabsWrapper repo={repo} footer={<RepositoryRecords repoId={repo.id} />} />
+      <RepoTabsWrapper
+        repo={repo}
+        initialHasAiKey={hasAiKey}
+        footer={<RepositoryRecords repoId={repo.id} />}
+      />
     </div>
   )
 }
