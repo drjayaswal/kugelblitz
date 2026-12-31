@@ -6,6 +6,7 @@ import { getSession } from "@/lib/auth";
 import { getUserAiConfigPublic } from "@/lib/ai-config";
 import { UserAvatar } from "@/components/user-avatar";
 import { AiSettingsCard } from "./_components/ai-settings-card";
+import { DeleteDataCard } from "./_components/delete-data-card";
 import { SignOutButton } from "./_components/sign-out-button";
 
 export const metadata = { title: "Profile – Kugelblitz" };
@@ -45,6 +46,7 @@ async function ProfileContent() {
           </div>
 
           <AiSettingsCard initialConfig={aiConfig} />
+          <DeleteDataCard githubLogin={user.githubLogin} />
         </div>
       </main>
     </div>

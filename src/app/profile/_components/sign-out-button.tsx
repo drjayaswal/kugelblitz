@@ -2,7 +2,7 @@
 
 import { useQueryClient } from "@tanstack/react-query"
 import { useRef, useState } from "react"
-import { idbClearEntries } from "@/lib/idb-cache"
+import { clearClientData } from "@/lib/client-data"
 
 export function SignOutButton() {
   const formRef = useRef<HTMLFormElement>(null)
@@ -15,7 +15,7 @@ export function SignOutButton() {
     setSigningOut(true)
     try {
       queryClient.clear()
-      await idbClearEntries()
+      await clearClientData()
     } finally {
       formRef.current?.submit()
     }

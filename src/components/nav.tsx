@@ -3,12 +3,26 @@
 import Link from "next/link"
 import Image from "next/image"
 import { usePathname } from "next/navigation"
+import { useQueryClient } from "@tanstack/react-query"
+import { useEffect } from "react"
+import { claimClientData, clearClientData } from "@/lib/client-data"
 import { UserAvatar } from "@/components/user-avatar"
 import type { SessionUser } from "@/lib/auth"
 import type { Repository } from "@/lib/repositories"
 
 export function Nav({ user, currentRepo }: { user: SessionUser; currentRepo?: Repository | null }) {
   const pathname = usePathname()
+  const queryClient = useQueryClient()
+
+  // Another account used this browser before: drop what it left behind
+  useEffect(() => {
+    if (claimClientData(user.id)) return
+    void clearClientData().then(() => {
+      claimClientData(user.id)
+      return queryClient.resetQueries()
+    })
+  }, [user.id, queryClient])
+
   const reposActive = pathname === "/repos" || pathname.startsWith("/repos/") || pathname.startsWith("/repo/")
   const skillsActive = pathname === "/skills" || pathname.startsWith("/skills/")
   return <>

@@ -1,6 +1,8 @@
 import Image from "next/image";
+import Link from "next/link";
 import { Suspense } from "react";
 import { AuthError } from "./auth-error";
+import { ClearClientData } from "./clear-client-data";
 import { SignInLink } from "./sign-in-link";
 
 export default function LoginPage({
@@ -10,6 +12,7 @@ export default function LoginPage({
 }) {
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center bg-background p-4">
+      <ClearClientData />
       <div className="w-full max-w-sm space-y-4 sm:space-y-6">
         <div className="text-center">
           <Image
@@ -52,6 +55,11 @@ export default function LoginPage({
         </div>
         <p className="text-center text-xs text-muted-foreground">
           Repository access is requested separately after sign-in.
+        </p>
+        <p className="text-center text-xs text-muted-foreground">
+          <Link href="/privacy" className="underline underline-offset-2">Privacy</Link>
+          {" · "}
+          <Link href="/terms" className="underline underline-offset-2">Terms</Link>
         </p>
       </div>
     </div>
