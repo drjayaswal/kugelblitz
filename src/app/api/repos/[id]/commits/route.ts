@@ -1,82 +1,43 @@
-import { NextResponse } from "next/server"
-import { getSession } from "@/lib/auth"
-import { getRepository } from "@/lib/repositories"
-import { getLatestSnapshot, saveSnapshot } from "@/lib/snapshots"
-import { getGithubToken } from "@/lib/github-token"
-import { fetchGithubApi, githubErrorPayload } from "@/lib/github"
+import { repoRoute } from "@/lib/api"
+import { HttpError } from "@/lib/http-error"
+import { LIMITS } from "@/lib/rate-limit"
+import { serveRepoData } from "@/lib/repo-github"
 
-type Params = { params: Promise<{ id: string }> }
+const MAX_PAGE = 1000
+const EMPTY = { commits: [], hasMore: false, nextPage: null }
 
-function parseHasNext(linkHeader: string | null, itemCount: number, perPage: number): boolean {
-  if (linkHeader) {
-    return /<[^>]+>;\s*rel="next"/.test(linkHeader)
-  }
-  return itemCount >= perPage
+function clampInt(raw: string | null, fallback: number, max: number): number {
+  const value = Math.trunc(Number(raw ?? fallback)) || fallback
+  return Math.min(Math.max(1, value), max)
 }
 
-export async function GET(req: Request, { params }: Params) {
-  const session = await getSession()
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-
-  const { id } = await params
-  const repo = await getRepository(session.id, Number(id))
-  if (!repo) return NextResponse.json({ error: "Not found" }, { status: 404 })
-
-  const { searchParams } = new URL(req.url)
+export const GET = repoRoute(LIMITS.github, async ({ request, repo }) => {
+  const { searchParams } = new URL(request.url)
   const branch = searchParams.get("branch") ?? repo.defaultBranch ?? ""
-  const page = Math.max(1, Number(searchParams.get("page") ?? 1) || 1)
-  const per_page = Math.min(Math.max(1, Number(searchParams.get("per_page") ?? 100) || 100), 100)
-  const cachedOnly = searchParams.get("cached") === "1"
+  if (branch.length > 255 || /[\u0000-\u001f]/.test(branch)) throw new HttpError(400, "Invalid branch")
+  const page = clampInt(searchParams.get("page"), 1, MAX_PAGE)
+  const perPage = clampInt(searchParams.get("per_page"), 100, 100)
 
-  const snapshotKey = `commits:${branch}:p${page}`
-  if (cachedOnly) {
-    const cached = await getLatestSnapshot<{ commits: unknown[]; hasMore: boolean; nextPage: number | null } | unknown[]>(
-      repo.id,
-      snapshotKey,
+  const query = new URLSearchParams({ per_page: String(perPage), page: String(page) })
+  if (branch) query.set("sha", branch)
+
+  try {
+    return await serveRepoData(
+      request,
+      repo,
+      `commits:${branch}:p${page}`,
+      `/commits?${query}`,
+      async (res) => {
+        const commits = (await res.json()) as unknown[]
+        const link = res.headers.get("link")
+        const hasMore = link ? /<[^>]+>;\s*rel="next"/.test(link) : commits.length >= perPage
+        return { commits, hasMore, nextPage: hasMore ? page + 1 : null }
+      },
     )
-    if (cached) {
-      if (Array.isArray(cached.payload)) {
-        return NextResponse.json({
-          commits: cached.payload,
-          hasMore: cached.payload.length >= per_page,
-          nextPage: cached.payload.length >= per_page ? page + 1 : null,
-          cached: true,
-        })
-      }
-      return NextResponse.json({ ...cached.payload, cached: true })
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 409 && /repository is empty/i.test(error.message)) {
+      return Response.json(EMPTY)
     }
+    throw error
   }
-
-  const token = await getGithubToken(session.id)
-  const qs = new URLSearchParams({
-    per_page: String(per_page),
-    page: String(page),
-  })
-  if (branch) qs.set("sha", branch)
-
-  const res = await fetchGithubApi(
-    `https://api.github.com/repos/${repo.fullName}/commits?${qs}`,
-    token,
-  )
-  if (!res.ok) {
-    if (res.status === 409) {
-      const error = await res.json().catch(() => null)
-      if (typeof error?.message === "string" && /git repository is empty/i.test(error.message)) {
-        const empty = { commits: [], hasMore: false, nextPage: null }
-        await saveSnapshot(repo.id, snapshotKey, empty)
-        return NextResponse.json(empty)
-      }
-    }
-    return NextResponse.json(await githubErrorPayload(res), { status: res.status })
-  }
-
-  const commits = (await res.json()) as unknown[]
-  const hasMore = parseHasNext(res.headers.get("link"), commits.length, per_page)
-  const payload = {
-    commits,
-    hasMore,
-    nextPage: hasMore ? page + 1 : null,
-  }
-  await saveSnapshot(repo.id, snapshotKey, payload)
-  return NextResponse.json(payload)
-}
+})

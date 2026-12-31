@@ -1,20 +1,23 @@
 import { NextResponse } from "next/server"
 import { and, desc, eq, sql } from "drizzle-orm"
-import { getSession } from "@/lib/auth"
-import { getRepository } from "@/lib/repositories"
+import { repoRoute } from "@/lib/api"
+import { HttpError } from "@/lib/http-error"
+import { LIMITS } from "@/lib/rate-limit"
+import { cleanText, parseId, readJsonObject } from "@/lib/request-guards"
 import { db } from "@/lib/db"
 import { repositoryRecords } from "@/db/schema"
-
-type Context = { params: Promise<{ id: string }> }
 
 const VALID_TODO_STATUS = ["todo", "in_progress", "done", "future"] as const
 const VALID_PRIORITY = ["low", "medium", "high", "urgent"] as const
 
-async function authorized(context: Context) {
-  const user = await getSession()
-  if (!user) return null
-  const { id } = await context.params
-  return getRepository(user.id, Number(id))
+const MAX_TODOS_PER_REPOSITORY = 5000
+
+/** Reads the body with NUL characters removed, since jsonb cannot store them. */
+async function readBody(request: Request): Promise<Record<string, any>> {
+  const body = await readJsonObject(request, 256 * 1024)
+  return JSON.parse(JSON.stringify(body), (_key, value) =>
+    typeof value === "string" ? cleanText(value) : value,
+  )
 }
 
 const recordColumns = {
@@ -26,21 +29,17 @@ const recordColumns = {
   updatedAt: repositoryRecords.updatedAt,
 }
 
-export async function GET(_request: Request, context: Context) {
-  const repo = await authorized(context)
-  if (!repo) return NextResponse.json({ error: "Not found" }, { status: 404 })
+export const GET = repoRoute(LIMITS.read, async ({ repo }) => {
   const rows = await db
     .select(recordColumns)
     .from(repositoryRecords)
     .where(eq(repositoryRecords.repositoryId, repo.id))
     .orderBy(desc(repositoryRecords.createdAt), desc(repositoryRecords.id))
   return NextResponse.json(rows)
-}
+})
 
-export async function POST(request: Request, context: Context) {
-  const repo = await authorized(context)
-  if (!repo) return NextResponse.json({ error: "Not found" }, { status: 404 })
-  const body = await request.json().catch(() => null)
+export const POST = repoRoute(LIMITS.write, async ({ request, repo }) => {
+  const body = await readBody(request)
   const rawTitle =
     typeof body?.title === "string"
       ? body.title
@@ -77,6 +76,14 @@ export async function POST(request: Request, context: Context) {
         }
       : undefined
 
+  const existing = await db.$count(
+    repositoryRecords,
+    and(eq(repositoryRecords.repositoryId, repo.id), eq(repositoryRecords.kind, "todo")),
+  )
+  if (existing >= MAX_TODOS_PER_REPOSITORY) {
+    throw new HttpError(400, "This repository has reached its todo limit")
+  }
+
   const now = new Date().toISOString()
 
   const [row] = await db
@@ -99,21 +106,19 @@ export async function POST(request: Request, context: Context) {
     })
     .returning(recordColumns)
   return NextResponse.json(row, { status: 201 })
-}
+})
 
-export async function PATCH(request: Request, context: Context) {
-  const repo = await authorized(context)
-  if (!repo) return NextResponse.json({ error: "Not found" }, { status: 404 })
-  const body = await request.json().catch(() => null)
+export const PATCH = repoRoute(LIMITS.write, async ({ request, repo }) => {
+  const body = await readBody(request)
   if (body?.kind === "finding") {
+    const recordId = parseId(body.id)
     if (
-      !/^\d+$/.test(String(body.id)) ||
+      !recordId ||
       typeof body.findingId !== "string" ||
       !["open", "resolved", "future"].includes(body.status)
     ) {
       return NextResponse.json({ error: "Invalid finding" }, { status: 400 })
     }
-    const recordId = Number(body.id)
     const updated = await db.transaction(async (tx) => {
       const [row] = await tx
         .select({ payload: repositoryRecords.payload })
@@ -141,11 +146,11 @@ export async function PATCH(request: Request, context: Context) {
     return updated ? NextResponse.json({ ok: true }) : NextResponse.json({ error: "Not found" }, { status: 404 })
   }
 
-  if (!/^\d+$/.test(String(body?.id))) {
+  const recordId = parseId(body.id)
+  if (!recordId) {
     return NextResponse.json({ error: "Invalid todo id" }, { status: 400 })
   }
 
-  const recordId = Number(body.id)
   const updatedRow = await db.transaction(async (tx) => {
     const [existing] = await tx
       .select({ payload: repositoryRecords.payload })
@@ -225,15 +230,13 @@ export async function PATCH(request: Request, context: Context) {
   return updatedRow
     ? NextResponse.json(updatedRow)
     : NextResponse.json({ error: "Not found" }, { status: 404 })
-}
+})
 
-export async function DELETE(request: Request, context: Context) {
-  const repo = await authorized(context)
-  if (!repo) return NextResponse.json({ error: "Not found" }, { status: 404 })
+export const DELETE = repoRoute(LIMITS.write, async ({ request, repo }) => {
 
   const { searchParams } = new URL(request.url)
-  const idParam = searchParams.get("id")
-  if (!idParam || !/^\d+$/.test(idParam)) {
+  const recordId = parseId(searchParams.get("id"))
+  if (!recordId) {
     return NextResponse.json({ error: "Invalid record id" }, { status: 400 })
   }
 
@@ -241,7 +244,7 @@ export async function DELETE(request: Request, context: Context) {
     .delete(repositoryRecords)
     .where(
       and(
-        eq(repositoryRecords.id, Number(idParam)),
+        eq(repositoryRecords.id, recordId),
         eq(repositoryRecords.repositoryId, repo.id),
       ),
     )
@@ -250,4 +253,4 @@ export async function DELETE(request: Request, context: Context) {
   return deleted.length
     ? NextResponse.json({ ok: true, id: deleted[0].id })
     : NextResponse.json({ error: "Not found" }, { status: 404 })
-}
+})

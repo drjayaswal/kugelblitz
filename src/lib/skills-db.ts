@@ -1,6 +1,7 @@
 import { and, asc, eq, ne, sql } from "drizzle-orm"
-import { db } from "./db"
 import { skills } from "@/db/schema"
+import { db } from "./db"
+import { HttpError } from "./http-error"
 
 export interface Skill {
   id: number
@@ -36,23 +37,21 @@ export async function getSkill(userId: number, skillId: number): Promise<Skill |
   return rows[0] ?? null
 }
 
+const MAX_SKILLS_PER_USER = 200
+
+const duplicateName = (name: string) => new HttpError(400, `A skill named "${name}" already exists`)
+
 export async function createSkill(userId: number, name: string, content: string): Promise<Skill> {
-  return db.transaction(async (tx) => {
-    const existing = await tx
-      .select({ id: skills.id })
-      .from(skills)
-      .where(and(eq(skills.userId, userId), eq(skills.name, name)))
-
-    if (existing.length > 0) {
-      throw new Error(`A skill named "${name}" already exists`)
-    }
-
-    const [inserted] = await tx
-      .insert(skills)
-      .values({ userId, name, content })
-      .returning(skillColumns)
-    return inserted
-  })
+  if ((await db.$count(skills, eq(skills.userId, userId))) >= MAX_SKILLS_PER_USER) {
+    throw new HttpError(400, `You can save up to ${MAX_SKILLS_PER_USER} skills`)
+  }
+  const [inserted] = await db
+    .insert(skills)
+    .values({ userId, name, content })
+    .onConflictDoNothing({ target: [skills.userId, skills.name] })
+    .returning(skillColumns)
+  if (!inserted) throw duplicateName(name)
+  return inserted
 }
 
 export async function updateSkill(
@@ -61,25 +60,19 @@ export async function updateSkill(
   name: string,
   content: string,
 ): Promise<Skill> {
-  return db.transaction(async (tx) => {
-    const conflict = await tx
-      .select({ id: skills.id })
-      .from(skills)
-      .where(and(eq(skills.userId, userId), eq(skills.name, name), ne(skills.id, skillId)))
+  const [conflict] = await db
+    .select({ id: skills.id })
+    .from(skills)
+    .where(and(eq(skills.userId, userId), eq(skills.name, name), ne(skills.id, skillId)))
+  if (conflict) throw duplicateName(name)
 
-    if (conflict.length > 0) {
-      throw new Error(`A skill named "${name}" already exists`)
-    }
-
-    const updated = await tx
-      .update(skills)
-      .set({ name, content, updatedAt: sql`now()` })
-      .where(and(eq(skills.id, skillId), eq(skills.userId, userId)))
-      .returning(skillColumns)
-
-    if (updated.length === 0) throw new Error("Skill not found")
-    return updated[0]
-  })
+  const [updated] = await db
+    .update(skills)
+    .set({ name, content, updatedAt: sql`now()` })
+    .where(and(eq(skills.id, skillId), eq(skills.userId, userId)))
+    .returning(skillColumns)
+  if (!updated) throw new HttpError(404, "Skill not found")
+  return updated
 }
 
 export async function deleteSkill(userId: number, skillId: number): Promise<void> {

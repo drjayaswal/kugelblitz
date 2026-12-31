@@ -1,17 +1,15 @@
 import { NextResponse } from "next/server"
 import { and, asc, eq, sql } from "drizzle-orm"
-import { getSession } from "@/lib/auth"
-import { getRepository } from "@/lib/repositories"
+import { repoRoute } from "@/lib/api"
+import { HttpError } from "@/lib/http-error"
+import { LIMITS } from "@/lib/rate-limit"
+import { parseId } from "@/lib/request-guards"
 import { db } from "@/lib/db"
 import { repositoryEvidence } from "@/db/schema"
 
-export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const user = await getSession()
-  if (!user) return new NextResponse(null, { status: 401 })
-  const repo = await getRepository(user.id, Number((await params).id))
-  if (!repo) return new NextResponse(null, { status: 404 })
-  const evidenceId = new URL(request.url).searchParams.get("file")
-  if (!evidenceId) {
+export const GET = repoRoute(LIMITS.read, async ({ request, repo }) => {
+  const file = new URL(request.url).searchParams.get("file")
+  if (file === null) {
     const files = await db
       .select({
         id: repositoryEvidence.id,
@@ -24,12 +22,13 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       .orderBy(asc(repositoryEvidence.folder), asc(repositoryEvidence.name))
     return NextResponse.json(files)
   }
-  if (!/^\d+$/.test(evidenceId)) return new NextResponse(null, { status: 400 })
+  const evidenceId = parseId(file)
+  if (!evidenceId) throw new HttpError(400, "Invalid evidence id")
   const files = await db
     .select({ name: repositoryEvidence.name, content: repositoryEvidence.content })
     .from(repositoryEvidence)
-    .where(and(eq(repositoryEvidence.repositoryId, repo.id), eq(repositoryEvidence.id, Number(evidenceId))))
-  if (!files.length) return new NextResponse(null, { status: 404 })
+    .where(and(eq(repositoryEvidence.repositoryId, repo.id), eq(repositoryEvidence.id, evidenceId)))
+  if (!files.length) throw new HttpError(404, "Not found")
   return new NextResponse(new Uint8Array(files[0].content), {
     headers: {
       "Content-Type": "application/octet-stream",
@@ -38,4 +37,4 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       "Cache-Control": "private, no-store",
     },
   })
-}
+})
