@@ -223,7 +223,7 @@ export function SkillsClient({ initialSkills }: SkillsClientProps) {
                 <div className="mb-2 flex items-start justify-between gap-2 sm:gap-3">
                   <div className="min-w-0">
                     <h3 className="truncate text-sm font-normal sm:text-base">{skill.name}</h3>
-                    <p className="text-[11px] text-muted-foreground sm:text-xs">
+                    <p className="text-[11px] text-muted-foreground sm:text-xs" suppressHydrationWarning>
                       Updated {formatDistanceToNow(new Date(skill.updatedAt), { addSuffix: true })}
                     </p>
                   </div>

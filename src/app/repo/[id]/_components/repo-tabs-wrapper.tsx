@@ -81,7 +81,7 @@ interface RepoTabsWrapperProps {
   footer?: ReactNode
 }
 
-function RepoSkeleton() {
+export function RepoSkeleton() {
   return (
     <div className="flex-1 overflow-y-auto pt-20">
       <div className="w-full space-y-6 p-6">

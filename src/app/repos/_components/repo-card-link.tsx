@@ -116,7 +116,7 @@ export function ReposTable({ repos }: { repos: RepositoryWithStats[] }) {
                       {repo.doneTodos} done
                     </span>
                   )}
-                  <span className="ml-auto text-muted-foreground">
+                  <span className="ml-auto text-muted-foreground" suppressHydrationWarning>
                     {format(new Date(repo.connectedAt), "MMM d, yyyy")}
                   </span>
                 </div>
@@ -218,7 +218,7 @@ export function ReposTable({ repos }: { repos: RepositoryWithStats[] }) {
                     )}
                   </td>
 
-                  <td className="whitespace-nowrap px-4 py-3.5 text-xs text-muted-foreground">
+                  <td className="whitespace-nowrap px-4 py-3.5 text-xs text-muted-foreground" suppressHydrationWarning>
                     {format(new Date(repo.connectedAt), "MMM d, yyyy")}
                   </td>
 
