@@ -2,6 +2,7 @@
   "name": "kugelblitz",
   "version": "0.1.0",
   "private": true,
+  "packageManager": "bun@1.4.0",
   "scripts": {
     "dev": "NODE_OPTIONS=\"${NODE_OPTIONS:+$NODE_OPTIONS }--localstorage-file=.localstorage\" next dev -p 3000",
     "build": "next build",
