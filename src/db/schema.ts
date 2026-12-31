@@ -2,11 +2,13 @@ import {
   bigint,
   customType,
   index,
+  integer,
   jsonb,
   pgTable,
   text,
   timestamp,
   unique,
+  uuid,
 } from "drizzle-orm/pg-core"
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({
@@ -23,6 +25,25 @@ export const users = pgTable("users", {
   githubAccessToken: text("github_access_token"),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+})
+
+export const userSessions = pgTable(
+  "user_sessions",
+  {
+    id: uuid().primaryKey(),
+    userId: bigint("user_id", { mode: "number" })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "string" }).notNull(),
+  },
+  (table) => [index("user_sessions_user_id_idx").on(table.userId)],
+)
+
+export const rateLimits = pgTable("rate_limits", {
+  key: text().primaryKey(),
+  windowStart: timestamp("window_start", { withTimezone: true, mode: "string" }).notNull(),
+  hits: integer().notNull(),
 })
 
 export const repositories = pgTable(
@@ -60,11 +81,7 @@ export const repositorySnapshots = pgTable(
       .defaultNow(),
   },
   (table) => [
-    index("repository_snapshots_repo_kind_idx").on(
-      table.repositoryId,
-      table.kind,
-      table.capturedAt,
-    ),
+    unique("repository_snapshots_repository_id_kind_key").on(table.repositoryId, table.kind),
   ],
 )
 
@@ -74,7 +91,7 @@ export const repositoryRecords = pgTable(
     id: bigint({ mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
     repositoryId: bigint("repository_id", { mode: "number" })
       .notNull()
-      .references(() => repositories.id),
+      .references(() => repositories.id, { onDelete: "cascade" }),
     kind: text().$type<"review" | "todo">().notNull(),
     sourceKey: text("source_key"),
     payload: jsonb().$type<Record<string, unknown>>().notNull(),
@@ -97,7 +114,7 @@ export const repositoryEvidence = pgTable(
     id: bigint({ mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
     repositoryId: bigint("repository_id", { mode: "number" })
       .notNull()
-      .references(() => repositories.id),
+      .references(() => repositories.id, { onDelete: "cascade" }),
     folder: text().$type<"screenshots" | "responses" | "data">().notNull(),
     name: text().notNull(),
     content: bytea().notNull(),
