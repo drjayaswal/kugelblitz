@@ -166,6 +166,12 @@ export function AiSettingsCard({ initialConfig }: { initialConfig: AiConfigPubli
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [syncLabel, setSyncLabel] = useState<"idle" | "saving" | "saved">("idle")
 
+  // The server only reuses a stored key for the destination it was saved for
+  const canKeepKey =
+    config.configured &&
+    provider === config.provider &&
+    (provider !== "custom" || baseUrl.trim().replace(/\/+$/, "") === (config.baseUrl ?? ""))
+
   const isExpanded = !config.configured || detailsOpen
 
   const providerMeta = AI_PROVIDERS[provider]
@@ -297,8 +303,8 @@ export function AiSettingsCard({ initialConfig }: { initialConfig: AiConfigPubli
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault()
-    if (!config.configured && !apiKey.trim()) {
-      toast.error("Enter an API key first")
+    if (!canKeepKey && !apiKey.trim()) {
+      toast.error(config.configured ? "Enter the API key for this provider" : "Enter an API key first")
       return
     }
     saveMutation.mutate({
@@ -429,7 +435,7 @@ export function AiSettingsCard({ initialConfig }: { initialConfig: AiConfigPubli
           <div className="space-y-1.5">
             <label htmlFor="ai-api-key" className="text-xs text-muted-foreground">
               API Key{" "}
-              {config.configured && (
+              {canKeepKey && (
                 <span className="text-[11px] text-muted-foreground">
                   (leave blank to keep ••••{config.keyLast4})
                 </span>
@@ -443,7 +449,7 @@ export function AiSettingsCard({ initialConfig }: { initialConfig: AiConfigPubli
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}
                 placeholder={
-                  config.configured
+                  canKeepKey
                     ? `Stored key ending in ${config.keyLast4}`
                     : providerMeta.placeholderKey
                 }
@@ -478,6 +484,12 @@ export function AiSettingsCard({ initialConfig }: { initialConfig: AiConfigPubli
           </div>
         )}
 
+        <p className="text-[11px] text-muted-foreground">
+          When you choose Analyse, that commit&apos;s code changes and recent commit history are sent
+          to this provider. Only connect a provider you are allowed to share your code with.{" "}
+          <a href="/privacy" className="underline underline-offset-2">Privacy</a>
+        </p>
+
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-dashed pt-4">
           <div className="flex items-center gap-2">
             <Button
@@ -485,7 +497,7 @@ export function AiSettingsCard({ initialConfig }: { initialConfig: AiConfigPubli
               size="sm"
               variant="outline"
               loading={testMutation.isPending}
-              disabled={(!config.configured && !apiKey.trim()) || testMutation.isPending}
+              disabled={(!canKeepKey && !apiKey.trim()) || testMutation.isPending}
               onClick={() => testMutation.mutate()}
             >
               <PlugZapIcon className="size-3.5" />

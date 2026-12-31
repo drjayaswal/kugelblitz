@@ -1,14 +1,14 @@
 import { NextResponse } from "next/server"
 import { and, desc, eq, sql } from "drizzle-orm"
-import { getSession } from "@/lib/auth"
-import { getRepository } from "@/lib/repositories"
+import { repoRoute } from "@/lib/api"
 import { getGithubToken } from "@/lib/github-token"
-import { fetchGithubApi, githubErrorPayload } from "@/lib/github"
+import { HttpError } from "@/lib/http-error"
+import { LIMITS } from "@/lib/rate-limit"
+import { readRepoFromGithub } from "@/lib/repo-github"
+import { cleanText, readJsonObject } from "@/lib/request-guards"
 import { callAiCompletion, getUserAiConfigSecret } from "@/lib/ai-config"
 import { db } from "@/lib/db"
 import { repositoryRecords } from "@/db/schema"
-
-type Params = { params: Promise<{ id: string; sha: string }> }
 
 interface GithubCommitFile {
   filename: string
@@ -80,19 +80,21 @@ function buildDiffContext(files: GithubCommitFile[]): string {
 }
 
 function parseAiJson(raw: string): Record<string, unknown> {
-  const trimmed = raw.trim()
+  const trimmed = cleanText(raw).trim()
   const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i)
   const candidate = fenced ? fenced[1].trim() : trimmed
-  try {
-    return JSON.parse(candidate) as Record<string, unknown>
-  } catch {
-    const start = candidate.indexOf("{")
-    const end = candidate.lastIndexOf("}")
-    if (start >= 0 && end > start) {
-      return JSON.parse(candidate.slice(start, end + 1)) as Record<string, unknown>
+  const attempts = [candidate, candidate.slice(candidate.indexOf("{"), candidate.lastIndexOf("}") + 1)]
+  for (const text of attempts) {
+    try {
+      const parsed: unknown = JSON.parse(text, (_key, value) =>
+        typeof value === "string" ? cleanText(value).slice(0, 5000) : value,
+      )
+      if (parsed && typeof parsed === "object") return parsed as Record<string, unknown>
+    } catch {
+      // Try the next candidate
     }
-    throw new Error("AI response was not valid JSON")
   }
+  throw new HttpError(502, "AI response was not valid JSON")
 }
 
 const SEVERITY_PENALTY: Record<"P0" | "P1" | "P2" | "P3", number> = {
@@ -184,54 +186,54 @@ function normalizeReviewPayload(
   }
 }
 
-export async function POST(request: Request, { params }: Params) {
-  const session = await getSession()
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+const shortText = (value: unknown, max: number) =>
+  typeof value === "string" ? cleanText(value).slice(0, max) : ""
 
-  const { id, sha } = await params
-  if (!/^[0-9a-f]{7,40}$/i.test(sha)) {
-    return NextResponse.json({ error: "Invalid commit SHA" }, { status: 400 })
-  }
+const branchNames = (value: unknown): string[] =>
+  Array.isArray(value) ? value.map((name) => shortText(name, 255)).filter(Boolean).slice(0, 50) : []
 
-  const repo = await getRepository(session.id, Number(id))
-  if (!repo) return NextResponse.json({ error: "Not found" }, { status: 404 })
+/** Keeps only well-formed history entries sent by the browser. */
+function parseHistory(value: unknown): HistoryEntry[] {
+  if (!Array.isArray(value)) return []
+  return value.slice(0, 50).flatMap((entry) => {
+    if (!entry || typeof entry !== "object") return []
+    const sha = shortText(entry.sha, 40)
+    if (!/^[0-9a-f]{7,40}$/i.test(sha)) return []
+    return {
+      sha,
+      subject: shortText(entry.subject, 300),
+      author: shortText(entry.author, 100),
+      date: shortText(entry.date, 40),
+      branches: branchNames(entry.branches),
+    }
+  })
+}
 
-  const aiConfig = await getUserAiConfigSecret(session.id)
+type Params = { id: string; sha: string }
+
+export const POST = repoRoute<Params>([LIMITS.ai, LIMITS.aiDaily], async ({ request, user, params, repo }) => {
+  const { sha } = params
+  if (!/^[0-9a-f]{7,40}$/i.test(sha)) throw new HttpError(400, "Invalid commit SHA")
+  const body = await readJsonObject(request, 512 * 1024)
+
+  const aiConfig = await getUserAiConfigSecret(user.id)
   if (!aiConfig) {
-    return NextResponse.json(
-      { error: "Configure an AI API key on your profile first", code: "AI_NOT_CONFIGURED" },
-      { status: 412 },
-    )
+    throw new HttpError(412, "Configure an AI API key on your profile first", "AI_NOT_CONFIGURED")
   }
 
-  const body = (await request.json().catch(() => null)) as {
-    branches?: string[]
-    history?: HistoryEntry[]
-  } | null
-
-  const token = await getGithubToken(session.id)
+  const token = await getGithubToken(user.id)
 
   // 1. Fetch target commit with full file diffs (falls back anonymously on 401 for public repos)
-  const detailRes = await fetchGithubApi(
-    `https://api.github.com/repos/${repo.fullName}/commits/${sha}`,
-    token,
-  )
-  if (!detailRes.ok) {
-    return NextResponse.json(await githubErrorPayload(detailRes), {
-      status: detailRes.status,
-    })
-  }
+  const detailRes = await readRepoFromGithub(repo, `/commits/${sha}`, token)
   const detail = (await detailRes.json()) as GithubCommitDetail
 
   // 2. Gather ancestor/repo commit history lineage (compact 1-liners)
-  let history: HistoryEntry[] = Array.isArray(body?.history) ? body.history.slice(0, 50) : []
+  let history = parseHistory(body.history)
   if (history.length < 10) {
-    const histRes = await fetchGithubApi(
-      `https://api.github.com/repos/${repo.fullName}/commits?sha=${sha}&per_page=40`,
-      token,
-    )
-    if (histRes.ok) {
-      const list = (await histRes.json()) as GithubCommitDetail[]
+    const list = await readRepoFromGithub(repo, `/commits?sha=${sha}&per_page=40`, token)
+      .then((res) => res.json() as Promise<GithubCommitDetail[]>)
+      .catch(() => null)
+    if (list) {
       history = list.map((c) => ({
         sha: c.sha,
         subject: c.commit.message.split("\n")[0] ?? "",
@@ -265,7 +267,7 @@ export async function POST(request: Request, { params }: Params) {
     })
     .join("\n")
 
-  const branches = Array.isArray(body?.branches) ? body.branches : []
+  const branches = branchNames(body.branches)
 
   const historyText =
     history.length > 0
@@ -330,106 +332,99 @@ Devil's advocate & anti-bias rules:
     buildDiffContext(detail.files ?? []),
   ].join("\n")
 
-  try {
-    const rawText = await callAiCompletion({
-      provider: aiConfig.provider,
-      model: aiConfig.model,
-      baseUrl: aiConfig.baseUrl,
-      apiKey: aiConfig.apiKey,
-      systemPrompt,
-      userPrompt,
-      maxTokens: 4000,
+  const rawText = await callAiCompletion({
+    provider: aiConfig.provider,
+    model: aiConfig.model,
+    baseUrl: aiConfig.baseUrl,
+    apiKey: aiConfig.apiKey,
+    systemPrompt,
+    userPrompt,
+    maxTokens: 4000,
+  })
+
+  const parsed = parseAiJson(rawText)
+  const normalized = normalizeReviewPayload(
+    parsed,
+    detail,
+    branches,
+    aiConfig.provider,
+    aiConfig.model,
+  )
+
+  const [saved] = await db
+    .insert(repositoryRecords)
+    .values({
+      repositoryId: repo.id,
+      kind: "review",
+      sourceKey: detail.sha,
+      payload: normalized,
+    })
+    .onConflictDoUpdate({
+      target: [repositoryRecords.repositoryId, repositoryRecords.kind, repositoryRecords.sourceKey],
+      set: {
+        payload: normalized,
+        updatedAt: sql`now()`,
+      },
+    })
+    .returning({
+      id: repositoryRecords.id,
+      kind: repositoryRecords.kind,
+      sourceKey: repositoryRecords.sourceKey,
+      payload: repositoryRecords.payload,
     })
 
-    const parsed = parseAiJson(rawText)
-    const normalized = normalizeReviewPayload(
-      parsed,
-      detail,
-      branches,
-      aiConfig.provider,
-      aiConfig.model,
-    )
+  // Automatically add every finding to Todos (deduplicated via unique sourceKey)
+  if (normalized.findings.length > 0) {
+    const now = new Date().toISOString()
+    const [subject] = detail.commit.message.split("\n")
+    const severityToPriority = {
+      P0: "urgent",
+      P1: "high",
+      P2: "medium",
+      P3: "low",
+    } as const
 
-    const [saved] = await db
+    await db
       .insert(repositoryRecords)
-      .values({
-        repositoryId: repo.id,
-        kind: "review",
-        sourceKey: detail.sha,
-        payload: normalized,
-      })
-      .onConflictDoUpdate({
-        target: [repositoryRecords.repositoryId, repositoryRecords.kind, repositoryRecords.sourceKey],
-        set: {
-          payload: normalized,
-          updatedAt: sql`now()`,
-        },
-      })
-      .returning({
-        id: repositoryRecords.id,
-        kind: repositoryRecords.kind,
-        sourceKey: repositoryRecords.sourceKey,
-        payload: repositoryRecords.payload,
-      })
+      .values(
+        normalized.findings.map((finding) => {
+          const descParts = [
+            finding.location ? `Location: ${finding.location}` : "",
+            finding.problem ? `Problem: ${finding.problem}` : "",
+            finding.impact ? `Impact: ${finding.impact}` : "",
+            finding.fix ? `Suggested fix: ${finding.fix}` : "",
+          ].filter(Boolean)
 
-    // Automatically add every finding to Todos (deduplicated via unique sourceKey)
-    if (normalized.findings.length > 0) {
-      const now = new Date().toISOString()
-      const [subject] = detail.commit.message.split("\n")
-      const severityToPriority = {
-        P0: "urgent",
-        P1: "high",
-        P2: "medium",
-        P3: "low",
-      } as const
-
-      await db
-        .insert(repositoryRecords)
-        .values(
-          normalized.findings.map((finding) => {
-            const descParts = [
-              finding.location ? `Location: ${finding.location}` : "",
-              finding.problem ? `Problem: ${finding.problem}` : "",
-              finding.impact ? `Impact: ${finding.impact}` : "",
-              finding.fix ? `Suggested fix: ${finding.fix}` : "",
-            ].filter(Boolean)
-
-            return {
-              repositoryId: repo.id,
-              kind: "todo" as const,
-              sourceKey: `finding:${detail.sha}:${finding.id}`,
-              payload: {
-                title: finding.title,
-                text: finding.title,
-                description: descParts.join("\n"),
-                status: "todo",
-                priority: severityToPriority[finding.severity],
-                tags: ["ai-finding", finding.severity.toLowerCase()],
-                linkedCommit: {
-                  sha: detail.sha,
-                  subject: subject?.slice(0, 200),
-                  branch: branches[0]?.slice(0, 120),
-                },
-                createdAt: now,
-                updatedAt: now,
+          return {
+            repositoryId: repo.id,
+            kind: "todo" as const,
+            sourceKey: `finding:${detail.sha}:${finding.id}`,
+            payload: {
+              title: finding.title,
+              text: finding.title,
+              description: descParts.join("\n"),
+              status: "todo",
+              priority: severityToPriority[finding.severity],
+              tags: ["ai-finding", finding.severity.toLowerCase()],
+              linkedCommit: {
+                sha: detail.sha,
+                subject: subject?.slice(0, 200),
+                branch: branches[0]?.slice(0, 120),
               },
-            }
-          }),
-        )
-        .onConflictDoNothing({
-          target: [
-            repositoryRecords.repositoryId,
-            repositoryRecords.kind,
-            repositoryRecords.sourceKey,
-          ],
-        })
-    }
-
-    return NextResponse.json(saved)
-  } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "AI analysis failed" },
-      { status: 502 },
-    )
+              createdAt: now,
+              updatedAt: now,
+            },
+          }
+        }),
+      )
+      .onConflictDoNothing({
+        target: [
+          repositoryRecords.repositoryId,
+          repositoryRecords.kind,
+          repositoryRecords.sourceKey,
+        ],
+      })
   }
-}
+
+  return NextResponse.json(saved)
+})
