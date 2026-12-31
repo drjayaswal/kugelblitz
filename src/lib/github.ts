@@ -1,4 +1,8 @@
-                                                         
+const GITHUB_TIMEOUT_MS = 15_000
+const MAX_REPO_PAGES = 20
+
+const githubFetch = (url: string, init: RequestInit = {}) =>
+  fetch(url, { ...init, signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS) })
 
 export function getGithubAuthUrl(state: string, scopes: string[]): string {
   const clientId = process.env.GITHUB_CLIENT_ID
@@ -14,7 +18,7 @@ export function getGithubAuthUrl(state: string, scopes: string[]): string {
 }
 
 export async function exchangeCode(code: string): Promise<string> {
-  const res = await fetch("https://github.com/login/oauth/access_token", {
+  const res = await githubFetch("https://github.com/login/oauth/access_token", {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify({
@@ -38,7 +42,7 @@ export interface GithubUser {
 }
 
 export async function getGithubUser(accessToken: string): Promise<GithubUser> {
-  const res = await fetch("https://api.github.com/user", {
+  const res = await githubFetch("https://api.github.com/user", {
     headers: {
       Authorization: `Bearer ${accessToken}`,
       Accept: "application/vnd.github+json",
@@ -66,8 +70,8 @@ export interface GithubRepo {
 export async function listUserRepos(accessToken: string): Promise<GithubRepo[]> {
   const repos: GithubRepo[] = []
   let page = 1
-  while (true) {
-    const res = await fetch(
+  while (page <= MAX_REPO_PAGES) {
+    const res = await githubFetch(
       `https://api.github.com/user/repos?per_page=100&page=${page}&sort=updated`,
       {
         headers: {
@@ -86,7 +90,7 @@ export async function listUserRepos(accessToken: string): Promise<GithubRepo[]> 
 }
 
 export async function getRepoDetails(accessToken: string, fullName: string): Promise<GithubRepo | null> {
-  const res = await fetch(`https://api.github.com/repos/${fullName}`, {
+  const res = await githubFetch(`https://api.github.com/repos/${fullName}`, {
     headers: {
       Authorization: `Bearer ${accessToken}`,
       Accept: "application/vnd.github+json",
@@ -94,6 +98,33 @@ export async function getRepoDetails(accessToken: string, fullName: string): Pro
   })
   if (!res.ok) return null
   return res.json() as Promise<GithubRepo>
+}
+
+/**
+ * Withdraws the app's access to the user's GitHub account, which invalidates every
+ * token GitHub issued to it. Returns false when GitHub could not confirm it.
+ */
+export async function revokeGithubGrant(accessToken: string): Promise<boolean> {
+  const clientId = process.env.GITHUB_CLIENT_ID ?? ""
+  const credentials = Buffer.from(`${clientId}:${process.env.GITHUB_CLIENT_SECRET ?? ""}`)
+  try {
+    const res = await githubFetch(
+      `https://api.github.com/applications/${encodeURIComponent(clientId)}/grant`,
+      {
+        method: "DELETE",
+        headers: {
+          Authorization: `Basic ${credentials.toString("base64")}`,
+          Accept: "application/vnd.github+json",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ access_token: accessToken }),
+      },
+    )
+    // 404 and 422 mean the token is already invalid
+    return res.status === 204 || res.status === 404 || res.status === 422
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -108,11 +139,11 @@ export async function fetchGithubApi(
   const baseHeaders: Record<string, string> = {
     Accept: "application/vnd.github+json",
   }
-  const res = await fetch(url, {
+  const res = await githubFetch(url, {
     headers: token ? { ...baseHeaders, Authorization: `Bearer ${token}` } : baseHeaders,
   })
   if (res.status === 401 && token) {
-    const anonRes = await fetch(url, { headers: baseHeaders })
+    const anonRes = await githubFetch(url, { headers: baseHeaders })
     if (anonRes.ok || anonRes.status === 204) {
       return anonRes
     }

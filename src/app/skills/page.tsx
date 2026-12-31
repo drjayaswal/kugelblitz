@@ -1,4 +1,4 @@
-import { getSessionRead } from "@/lib/auth"
+import { getSession } from "@/lib/auth"
 import { redirect } from "next/navigation"
 import { getUserSkills } from "@/lib/skills-db"
 import { Nav } from "@/components/nav"
@@ -14,7 +14,7 @@ export default function SkillsPage() {
 }
 
 async function SkillsContent() {
-  const session = await getSessionRead()
+  const session = await getSession()
   if (!session) redirect("/login")
 
   const skills = await getUserSkills(session.id)

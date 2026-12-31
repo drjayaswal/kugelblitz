@@ -12,8 +12,10 @@ export async function proxy(request: NextRequest) {
   }
 
   if (
-    pathname.startsWith("/login") ||
-    pathname.startsWith("/auth") ||
+    pathname === "/login" ||
+    pathname === "/privacy" ||
+    pathname === "/terms" ||
+    pathname.startsWith("/auth/") ||
     pathname.startsWith("/api/")
   ) {
     return NextResponse.next()

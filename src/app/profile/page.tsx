@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { Nav } from "@/components/nav";
 import { LoadingIndicatorView } from "@/components/loading-indicator-view";
-import { getSessionRead } from "@/lib/auth";
+import { getSession } from "@/lib/auth";
 import { getUserAiConfigPublic } from "@/lib/ai-config";
 import { UserAvatar } from "@/components/user-avatar";
 import { AiSettingsCard } from "./_components/ai-settings-card";
@@ -19,13 +19,13 @@ export default function ProfilePage() {
 }
 
 async function ProfileContent() {
-  const user = await getSessionRead();
+  const user = await getSession();
   if (!user) redirect("/login");
   const aiConfig = await getUserAiConfigPublic(user.id);
   return (
     <div className="flex h-dvh flex-col overflow-hidden">
       <Nav user={user} />
-      <main className="flex-1 overflow-y-auto p-3.5 pt-16 sm:p-6 sm:pt-24">
+      <main className="flex-1 overflow-y-auto p-3.5 pt-16 sm:p-6 sm:pb-20 sm:pt-24">
         <div className="w-full space-y-4 sm:space-y-6">
           <div>
             <h1 className="text-lg font-normal sm:text-xl">Your profile</h1>

@@ -1,21 +1,23 @@
 export const SESSION_COOKIE_NAME = "kugelblitz_session"
-export const SESSION_MAX_AGE = 60 * 60 * 24 * 30 // 30 days
+export const SESSION_MAX_AGE = 60 * 60 * 24 * 7 // 7 days
 
 export interface SessionPayload {
+  /** Id of the user_sessions row, so a session can be revoked on the server */
+  sessionId: string
   userId: number
   githubId: number
-  githubLogin?: string
-  avatarUrl?: string | null
   exp: number
 }
 
+const UUID_PATTERN = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
 
+/** Rejects missing, short, or example secrets, which would let anyone forge a session. */
 function getSessionSecret(): string {
-  const secret = process.env.SESSION_SECRET
-  if (!secret || secret.length < 16) {
-    throw new Error("SESSION_SECRET must be set (at least 16 characters)")
+  const secret = process.env.SESSION_SECRET ?? ""
+  if (secret.length < 32 || /replace|change-?me|your-/i.test(secret) || new Set(secret).size < 8) {
+    throw new Error("SESSION_SECRET must be a random value of at least 32 characters")
   }
   return secret
 }
@@ -63,17 +65,15 @@ export function sessionCookieOptions() {
 }
 
 export async function signSessionToken(input: {
+  sessionId: string
   userId: number
   githubId: number
-  githubLogin?: string
-  avatarUrl?: string | null
 }): Promise<string> {
   const secret = getSessionSecret()
   const payload: SessionPayload = {
+    sessionId: input.sessionId,
     userId: input.userId,
     githubId: input.githubId,
-    githubLogin: input.githubLogin,
-    avatarUrl: input.avatarUrl ?? null,
     exp: Math.floor(Date.now() / 1000) + SESSION_MAX_AGE,
   }
   const encodedPayload = toBase64Url(encoder.encode(JSON.stringify(payload)))
@@ -84,8 +84,12 @@ export async function signSessionToken(input: {
 
 export async function verifySessionToken(token: string | undefined): Promise<SessionPayload | null> {
   if (!token) return null
-  const secret = process.env.SESSION_SECRET
-  if (!secret || secret.length < 16) return null
+  let secret: string
+  try {
+    secret = getSessionSecret()
+  } catch {
+    return null
+  }
 
   const parts = token.split(".")
   if (parts.length !== 2) return null
@@ -110,6 +114,8 @@ export async function verifySessionToken(token: string | undefined): Promise<Ses
   try {
     const parsed = JSON.parse(decoder.decode(payloadBytes)) as Partial<SessionPayload>
     if (
+      typeof parsed.sessionId !== "string" ||
+      !UUID_PATTERN.test(parsed.sessionId) ||
       typeof parsed.userId !== "number" ||
       typeof parsed.githubId !== "number" ||
       typeof parsed.exp !== "number"
@@ -120,14 +126,9 @@ export async function verifySessionToken(token: string | undefined): Promise<Ses
       return null
     }
     return {
+      sessionId: parsed.sessionId,
       userId: parsed.userId,
       githubId: parsed.githubId,
-      githubLogin:
-        typeof parsed.githubLogin === "string" ? parsed.githubLogin : undefined,
-      avatarUrl:
-        typeof parsed.avatarUrl === "string" || parsed.avatarUrl === null
-          ? parsed.avatarUrl
-          : undefined,
       exp: parsed.exp,
     }
   } catch {

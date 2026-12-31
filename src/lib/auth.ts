@@ -1,12 +1,13 @@
 import { cache } from "react"
 import { cookies } from "next/headers"
 import { connection } from "next/server"
-import { eq, sql } from "drizzle-orm"
+import { randomUUID } from "node:crypto"
+import { and, eq, gt, lt, sql } from "drizzle-orm"
 import { db } from "./db"
-import { users } from "@/db/schema"
+import { users, userSessions } from "@/db/schema"
 import {
   SESSION_COOKIE_NAME,
-  sessionCookieOptions,
+  SESSION_MAX_AGE,
   signSessionToken,
   verifySessionToken,
 } from "./session"
@@ -21,15 +22,13 @@ export interface SessionUser {
 }
 
 /**
- * Authoritative session lookup — verifies the HMAC-signed cookie AND confirms
- * the user still exists in Postgres. Deduplicated per request with React cache().
- * Use this for API routes, mutations, and any security-sensitive writes.
+ * Session lookup: verifies the HMAC-signed cookie AND confirms that the session
+ * has not been revoked. Deduplicated per request with React cache().
  */
 export const getSession = cache(async (): Promise<SessionUser | null> => {
   await connection()
   const cookieStore = await cookies()
-  const token = cookieStore.get(SESSION_COOKIE_NAME)?.value
-  const payload = await verifySessionToken(token)
+  const payload = await verifySessionToken(cookieStore.get(SESSION_COOKIE_NAME)?.value)
   if (!payload) return null
 
   const rows = await db
@@ -39,36 +38,18 @@ export const getSession = cache(async (): Promise<SessionUser | null> => {
       githubLogin: users.githubLogin,
       avatarUrl: users.avatarUrl,
     })
-    .from(users)
-    .where(eq(users.id, payload.userId))
+    .from(userSessions)
+    .innerJoin(users, eq(users.id, userSessions.userId))
+    .where(
+      and(
+        eq(userSessions.id, payload.sessionId),
+        eq(userSessions.userId, payload.userId),
+        gt(userSessions.expiresAt, sql`now()`),
+      ),
+    )
     .limit(1)
 
-  if (rows.length === 0) return null
-  return rows[0]
-})
-
-/**
- * Fast read-only session helper for UI page shells. Trusts the HMAC-signed
- * session cookie when profile metadata is embedded, avoiding a Postgres
- * round-trip on every navigation. Falls back to getSession() for older cookies.
- */
-export const getSessionRead = cache(async (): Promise<SessionUser | null> => {
-  await connection()
-  const cookieStore = await cookies()
-  const token = cookieStore.get(SESSION_COOKIE_NAME)?.value
-  const payload = await verifySessionToken(token)
-  if (!payload) return null
-
-  if (typeof payload.githubLogin === "string") {
-    return {
-      id: payload.userId,
-      githubId: payload.githubId,
-      githubLogin: payload.githubLogin,
-      avatarUrl: payload.avatarUrl ?? null,
-    }
-  }
-
-  return getSession()
+  return rows[0] ?? null
 })
 
 /**
@@ -103,38 +84,25 @@ export async function upsertGithubUser(githubUser: GithubUser): Promise<SessionU
   return rows[0]
 }
 
-/**
- * Signs a session token for the given user (embedding profile metadata for fast read paths).
- */
-export async function createSessionCookie(user: {
-  id: number
-  githubId: number
-  githubLogin?: string
-  avatarUrl?: string | null
-}): Promise<string> {
-  return signSessionToken({
+/** Starts a server-side session and returns the signed cookie value for it. */
+export async function createSessionToken(user: SessionUser): Promise<string> {
+  const sessionId = randomUUID()
+  const token = await signSessionToken({ sessionId, userId: user.id, githubId: user.githubId })
+  await db
+    .delete(userSessions)
+    .where(and(eq(userSessions.userId, user.id), lt(userSessions.expiresAt, sql`now()`)))
+  await db.insert(userSessions).values({
+    id: sessionId,
     userId: user.id,
-    githubId: user.githubId,
-    githubLogin: user.githubLogin,
-    avatarUrl: user.avatarUrl ?? null,
+    expiresAt: new Date(Date.now() + SESSION_MAX_AGE * 1000).toISOString(),
   })
+  return token
 }
 
-export async function setSessionCookie(user: {
-  id: number
-  githubId: number
-  githubLogin?: string
-  avatarUrl?: string | null
-}): Promise<void> {
-  const cookieStore = await cookies()
-  const token = await createSessionCookie(user)
-  cookieStore.set(SESSION_COOKIE_NAME, token, sessionCookieOptions())
-}
-
-/**
- * Sign out the current user by clearing the session cookie.
- */
+/** Signs out this browser: revokes the session on the server and clears the cookie. */
 export async function signOut(): Promise<void> {
   const cookieStore = await cookies()
+  const payload = await verifySessionToken(cookieStore.get(SESSION_COOKIE_NAME)?.value)
   cookieStore.delete(SESSION_COOKIE_NAME)
+  if (payload) await db.delete(userSessions).where(eq(userSessions.id, payload.sessionId))
 }

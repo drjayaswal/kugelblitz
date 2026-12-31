@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { exchangeCode, getGithubUser } from "@/lib/github"
+import { limitSignIn } from "@/lib/api"
 import { getSession } from "@/lib/auth"
 import { cookies } from "next/headers"
 import { storeGithubToken } from "@/lib/github-token"
@@ -9,6 +10,9 @@ import { storeGithubToken } from "@/lib/github-token"
  * sign-in). Stores the access token with `repo` scope so we can read commits.
  */
 export async function GET(request: Request) {
+  const limited = await limitSignIn(request)
+  if (limited) return limited
+
   const appUrl = process.env.APP_URL ?? "http://localhost:3000"
   const { searchParams } = new URL(request.url)
   const code = searchParams.get("code")
@@ -17,11 +21,11 @@ export async function GET(request: Request) {
   const cookieStore = await cookies()
   const savedState = cookieStore.get("connect_state")?.value
 
+  cookieStore.delete("connect_state")
+
   if (!code || !state || !savedState || state !== savedState) {
     return NextResponse.redirect(`${appUrl}/?error=invalid_state`)
   }
-
-  cookieStore.delete("connect_state")
 
   const session = await getSession()
   if (!session) {

@@ -1,4 +1,4 @@
-import { getSessionRead } from "@/lib/auth"
+import { getSession } from "@/lib/auth"
 import { redirect } from "next/navigation"
 import { listUserRepos } from "@/lib/github"
 import { getGithubToken } from "@/lib/github-token"
@@ -16,7 +16,7 @@ export default function ConnectRepoPage() {
 }
 
 async function ConnectRepoContent() {
-  const session = await getSessionRead()
+  const session = await getSession()
   if (!session) redirect("/login")
 
   const accessToken = await getGithubToken(session.id)

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { randomBytes } from "node:crypto"
+import { limitSignIn } from "@/lib/api"
 import { getSession } from "@/lib/auth"
 
 /**
@@ -7,7 +8,10 @@ import { getSession } from "@/lib/auth"
  * This is separate from sign-in OAuth — it stores a GitHub access token with
  * repository permissions so we can read commit data etc.
  */
-export async function GET() {
+export async function GET(request: Request) {
+  const limited = await limitSignIn(request)
+  if (limited) return limited
+
   const session = await getSession()
   if (!session) {
     const appUrl = process.env.APP_URL ?? "http://localhost:3000"

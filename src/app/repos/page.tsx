@@ -1,5 +1,5 @@
 import Link from "next/link"
-import { getSessionRead } from "@/lib/auth"
+import { getSession } from "@/lib/auth"
 import { redirect } from "next/navigation"
 import { getUserRepositoriesWithStats } from "@/lib/repositories"
 import { Nav } from "@/components/nav"
@@ -20,7 +20,7 @@ export default function ReposPage() {
 }
 
 async function ReposContent() {
-  const session = await getSessionRead()
+  const session = await getSession()
   if (!session) redirect("/login")
 
   const repos = await getUserRepositoriesWithStats(session.id)

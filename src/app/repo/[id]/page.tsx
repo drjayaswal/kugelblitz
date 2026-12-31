@@ -1,5 +1,5 @@
 import { Suspense } from "react"
-import { getSessionRead } from "@/lib/auth"
+import { getSession } from "@/lib/auth"
 import { getRepository } from "@/lib/repositories"
 import { getUserAiConfigPublic } from "@/lib/ai-config"
 import { redirect, notFound } from "next/navigation"
@@ -22,7 +22,7 @@ export default function RepoPage({ params }: Props) {
 }
 
 async function RepoContent({ params }: Props) {
-  const session = await getSessionRead()
+  const session = await getSession()
   if (!session) redirect("/login")
 
   const { id } = await params
