@@ -2,11 +2,10 @@
 
 import { useMemo, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
-import { format, formatDistanceToNow, formatDistanceStrict } from "date-fns"
+import { format } from "date-fns"
 import {
-  CalendarIcon,
-  ClockIcon,
   Code2Icon,
+  GitBranchIcon,
   GitForkIcon,
   LockIcon,
   SearchIcon,
@@ -14,20 +13,23 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 import type { GithubRepo } from "@/lib/github"
-import { cn } from "@/lib/utils"
+import { GithubRepoIcon } from "../_components/repo-card-link"
 
 interface ConnectReposClientProps {
   repos: GithubRepo[]
 }
 
-function repoActivityDate(repo: GithubRepo): Date {
-  return new Date(repo.pushed_at ?? repo.updated_at)
+function repoActivityDate(repo: GithubRepo): Date | null {
+  const d = new Date(repo.pushed_at ?? repo.updated_at)
+  return Number.isNaN(d.getTime()) ? null : d
 }
 
-function repoCreatedDate(repo: GithubRepo): Date | null {
-  if (!repo.created_at) return null
-  const d = new Date(repo.created_at)
-  return Number.isNaN(d.getTime()) ? null : d
+function splitFullName(fullName: string) {
+  const slashIdx = fullName.indexOf("/")
+  return {
+    owner: slashIdx > 0 ? fullName.slice(0, slashIdx) : "",
+    name: slashIdx > 0 ? fullName.slice(slashIdx + 1) : fullName,
+  }
 }
 
 export function ConnectReposClient({ repos }: ConnectReposClientProps) {
@@ -35,17 +37,6 @@ export function ConnectReposClient({ repos }: ConnectReposClientProps) {
   const [query, setQuery] = useState("")
   const [pending, startTransition] = useTransition()
   const [connecting, setConnecting] = useState<number | null>(null)
-  const [now] = useState(() => Date.now())
-
-  const timelineRange = useMemo(() => {
-    const timestamps = repos
-      .flatMap((r) => [repoCreatedDate(r)?.getTime(), repoActivityDate(r).getTime()])
-      .filter((t): t is number => typeof t === "number" && !Number.isNaN(t))
-    if (timestamps.length === 0) return null
-    const min = Math.min(...timestamps)
-    const max = Math.max(...timestamps)
-    return { min, max, span: Math.max(max - min, 1) }
-  }, [repos])
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -54,27 +45,16 @@ export function ConnectReposClient({ repos }: ConnectReposClientProps) {
           (r) =>
             r.full_name.toLowerCase().includes(q) ||
             (r.description ?? "").toLowerCase().includes(q) ||
-            (r.language ?? "").toLowerCase().includes(q),
+            (r.language ?? "").toLowerCase().includes(q) ||
+            (r.default_branch ?? "").toLowerCase().includes(q),
         )
       : repos
     return [...list].sort(
-      (a, b) => repoActivityDate(b).getTime() - repoActivityDate(a).getTime(),
+      (a, b) =>
+        (repoActivityDate(b)?.getTime() ?? 0) -
+        (repoActivityDate(a)?.getTime() ?? 0),
     )
   }, [repos, query])
-
-  const groupedByYear = useMemo(() => {
-    const groups: Array<{ year: string; repos: GithubRepo[] }> = []
-    for (const repo of filtered) {
-      const year = String(repoActivityDate(repo).getFullYear())
-      const last = groups[groups.length - 1]
-      if (last && last.year === year) {
-        last.repos.push(repo)
-      } else {
-        groups.push({ year, repos: [repo] })
-      }
-    }
-    return groups
-  }, [filtered])
 
   async function connect(repo: GithubRepo) {
     setConnecting(repo.id)
@@ -104,9 +84,13 @@ export function ConnectReposClient({ repos }: ConnectReposClientProps) {
   return (
     <div className="space-y-4 sm:space-y-5">
       <div className="relative">
-        <SearchIcon className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground sm:left-3.5 sm:size-4" />
+        <SearchIcon
+          aria-hidden
+          className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground sm:left-3.5 sm:size-4"
+        />
         <input
           type="search"
+          aria-label="Search repositories"
           placeholder="Search repositories…"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -114,15 +98,12 @@ export function ConnectReposClient({ repos }: ConnectReposClientProps) {
         />
       </div>
 
-      {timelineRange && filtered.length > 0 && (
+      {filtered.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-1.5 px-0.5 text-[11px] text-muted-foreground sm:gap-2 sm:px-1 sm:text-xs">
           <span>
-            {filtered.length} {filtered.length === 1 ? "repository" : "repositories"} across your
-            timeline
-          </span>
-          <span>
-            {format(new Date(timelineRange.min), "MMM yyyy")} —{" "}
-            {format(new Date(timelineRange.max), "MMM yyyy")}
+            {query.trim()
+              ? `${filtered.length} of ${repos.length} repositories`
+              : `${filtered.length} ${filtered.length === 1 ? "repository" : "repositories"}`}
           </span>
         </div>
       )}
@@ -132,132 +113,220 @@ export function ConnectReposClient({ repos }: ConnectReposClientProps) {
           No repositories found.
         </div>
       ) : (
-        <div className="space-y-4 sm:space-y-6">
-          {groupedByYear.map((group) => (
-            <section key={group.year} className="space-y-2 sm:space-y-3">
-              <h2 className="font-mono text-xs font-normal text-muted-foreground sm:text-sm">
-                {group.year}
-              </h2>
+        <div className="w-full overflow-hidden rounded-2xl border bg-card">
+          {/* Small screens: compact stacked list with zero horizontal scroll */}
+          <ul className="divide-y divide-dashed sm:hidden">
+            {filtered.map((repo) => {
+              const { owner, name } = splitFullName(repo.full_name)
+              const lastActivity = repoActivityDate(repo)
+              const isConnecting = connecting === repo.id
 
-              <ol className="relative ml-1.5 space-y-2.5 border-l border-dashed pl-4 sm:ml-2 sm:space-y-3 sm:pl-6">
-                {group.repos.map((repo) => {
-                  const created = repoCreatedDate(repo)
+              return (
+                <li key={repo.id} className="space-y-2 px-3 py-3">
+                  <div className="flex items-start gap-2.5">
+                    <GithubRepoIcon />
+                    <div className="min-w-0 flex-1">
+                      {owner && (
+                        <p className="truncate font-mono text-[10px] text-muted-foreground">
+                          {owner} /
+                        </p>
+                      )}
+                      <div className="flex items-center gap-1.5">
+                        <p className="truncate text-xs font-normal text-foreground">
+                          {name}
+                        </p>
+                        {repo.private && (
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                            <LockIcon className="size-2.5" aria-hidden />
+                            Private
+                          </span>
+                        )}
+                      </div>
+                      {repo.description && (
+                        <p className="mt-0.5 line-clamp-1 text-[10px] text-muted-foreground">
+                          {repo.description}
+                        </p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => connect(repo)}
+                      disabled={connecting !== null || pending}
+                      aria-label={`Connect ${repo.full_name}`}
+                      className="shrink-0 rounded-lg bg-blue-600 px-2.5 py-1 text-[11px] font-normal text-white transition-colors hover:bg-blue-700 disabled:opacity-50"
+                    >
+                      {isConnecting ? "Connecting…" : "Connect"}
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 pl-9 text-[10px] text-muted-foreground">
+                    {repo.default_branch && (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-dashed px-1.5 py-0.5 font-mono">
+                        <GitBranchIcon className="size-2.5" aria-hidden />
+                        {repo.default_branch}
+                      </span>
+                    )}
+                    {repo.language && (
+                      <span className="inline-flex items-center gap-1 px-1 py-0.5">
+                        <Code2Icon className="size-2.5" aria-hidden />
+                        {repo.language}
+                      </span>
+                    )}
+                    <span className="inline-flex items-center gap-1 px-1 py-0.5">
+                      <StarIcon className="size-2.5" aria-hidden />
+                      {repo.stargazers_count.toLocaleString()}
+                    </span>
+                    <span className="inline-flex items-center gap-1 px-1 py-0.5">
+                      <GitForkIcon className="size-2.5" aria-hidden />
+                      {repo.forks_count.toLocaleString()}
+                    </span>
+                    {lastActivity && (
+                      <span className="ml-auto" suppressHydrationWarning>
+                        {format(lastActivity, "MMM d, yyyy")}
+                      </span>
+                    )}
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+
+          {/* Tablet & desktop: full-width table */}
+          <div
+            role="region"
+            aria-label="Available GitHub repositories"
+            tabIndex={0}
+            className="hidden overflow-x-auto sm:block"
+          >
+            <table className="w-full border-collapse text-left text-sm">
+              <caption className="sr-only">Available GitHub repositories</caption>
+              <thead>
+                <tr className="border-b border-dashed text-[11px] uppercase tracking-wider text-muted-foreground">
+                  <th scope="col" className="px-5 py-3 font-normal">
+                    Repository
+                  </th>
+                  <th scope="col" className="px-4 py-3 font-normal">
+                    Branch
+                  </th>
+                  <th scope="col" className="px-4 py-3 font-normal">
+                    Language
+                  </th>
+                  <th scope="col" className="px-4 py-3 font-normal">
+                    Activity
+                  </th>
+                  <th scope="col" className="px-4 py-3 font-normal">
+                    Updated
+                  </th>
+                  <th scope="col" className="w-28 px-4 py-3 text-right font-normal">
+                    <span className="sr-only">Connect</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-dashed">
+                {filtered.map((repo) => {
+                  const { owner, name } = splitFullName(repo.full_name)
                   const lastActivity = repoActivityDate(repo)
-                  const ageLabel = created
-                    ? formatDistanceStrict(created, new Date(now))
-                    : null
-                  const startPct =
-                    timelineRange && created
-                      ? Math.max(
-                          0,
-                          Math.min(
-                            100,
-                            ((created.getTime() - timelineRange.min) / timelineRange.span) * 100,
-                          ),
-                        )
-                      : 0
-                  const endPct = timelineRange
-                    ? Math.max(
-                        startPct + 2,
-                        Math.min(
-                          100,
-                          ((lastActivity.getTime() - timelineRange.min) / timelineRange.span) *
-                            100,
-                        ),
-                      )
-                    : 100
+                  const isConnecting = connecting === repo.id
 
                   return (
-                    <li key={repo.id} className="relative">
-                      <span
-                        aria-hidden
-                        className="absolute -left-[16.5px] top-1/2 size-2 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-blue-600 ring-1 ring-blue-600 sm:-left-[24.5px] sm:size-2.5"
-                      />
-
-                      <div className="space-y-2 rounded-2xl border bg-card p-3 transition-colors hover:border-foreground/20 sm:space-y-2.5 sm:p-4">
-                        <div className="flex items-start justify-between gap-2.5 sm:gap-4">
-                          <div className="min-w-0 flex-1 space-y-1">
-                            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                              <p className="truncate text-xs font-normal sm:text-sm">{repo.full_name}</p>
+                    <tr
+                      key={repo.id}
+                      className="group transition-colors hover:bg-accent/30"
+                    >
+                      <th scope="row" className="max-w-xs px-5 py-3.5 font-normal lg:max-w-md">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <GithubRepoIcon />
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="truncate font-normal text-foreground">
+                                {owner && (
+                                  <span className="font-mono text-xs text-muted-foreground">
+                                    {owner} /{" "}
+                                  </span>
+                                )}
+                                {name}
+                              </span>
                               {repo.private && (
-                                <span className="inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] text-muted-foreground sm:px-2">
-                                  <LockIcon className="size-2.5" />
+                                <span className="inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] text-muted-foreground">
+                                  <LockIcon className="size-2.5" aria-hidden />
                                   Private
                                 </span>
                               )}
-                              {ageLabel && (
-                                <span className="inline-flex items-center gap-1 rounded-full border border-dashed px-1.5 py-0.5 text-[10px] text-muted-foreground sm:px-2">
-                                  <ClockIcon className="size-2.5" />
-                                  {ageLabel} old
-                                </span>
-                              )}
                             </div>
-                            <p className="line-clamp-2 text-[11px] text-muted-foreground sm:text-xs">
-                              {repo.description ?? "No description"}
-                            </p>
+                            {repo.description && (
+                              <p className="truncate text-xs text-muted-foreground">
+                                {repo.description}
+                              </p>
+                            )}
                           </div>
-
-                          <button
-                            type="button"
-                            onClick={() => connect(repo)}
-                            disabled={connecting === repo.id || pending}
-                            className="shrink-0 rounded-lg bg-blue-600 px-2.5 py-1 text-[11px] font-normal text-white transition-colors hover:bg-blue-700 disabled:opacity-50 sm:rounded-xl sm:px-3.5 sm:py-1.5 sm:text-xs"
-                          >
-                            {connecting === repo.id ? "Connecting…" : "Connect"}
-                          </button>
                         </div>
+                      </th>
 
-                        {timelineRange && (
-                          <div className="space-y-1">
-                            <div className="relative h-1 w-full overflow-hidden rounded-full bg-muted sm:h-1.5">
-                              <div
-                                className={cn(
-                                  "absolute inset-y-0 rounded-full",
-                                  repo.private ? "bg-amber-500/70" : "bg-primary/70",
-                                )}
-                                style={{
-                                  left: `${startPct.toFixed(2)}%`,
-                                  width: `${Math.max(endPct - startPct, 2).toFixed(2)}%`,
-                                }}
-                              />
-                            </div>
-                            <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px] text-muted-foreground sm:gap-2 sm:text-[11px]">
-                              <span className="inline-flex items-center gap-1">
-                                <CalendarIcon className="size-2.5 sm:size-3" />
-                                {created
-                                  ? `Created ${format(created, "MMM d, yyyy")}`
-                                  : "Created date unavailable"}
-                              </span>
-                              <span>
-                                Active {formatDistanceToNow(lastActivity, { addSuffix: true })}
-                              </span>
-                            </div>
-                          </div>
+                      <td className="px-4 py-3.5">
+                        {repo.default_branch ? (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-dashed px-2.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+                            <GitBranchIcon className="size-3" aria-hidden />
+                            {repo.default_branch}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">—</span>
                         )}
+                      </td>
 
-                        <div className="flex flex-wrap items-center gap-2.5 text-[10px] text-muted-foreground sm:gap-3 sm:text-[11px]">
-                          {repo.language && (
-                            <span className="inline-flex items-center gap-1">
-                              <Code2Icon className="size-2.5 sm:size-3" />
-                              {repo.language}
-                            </span>
-                          )}
-                          <span className="inline-flex items-center gap-1">
-                            <StarIcon className="size-2.5 sm:size-3" />
+                      <td className="whitespace-nowrap px-4 py-3.5">
+                        {repo.language ? (
+                          <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                            <Code2Icon className="size-3.5" aria-hidden />
+                            {repo.language}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">—</span>
+                        )}
+                      </td>
+
+                      <td className="whitespace-nowrap px-4 py-3.5">
+                        <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                          <span
+                            className="inline-flex items-center gap-1"
+                            aria-label={`${repo.stargazers_count.toLocaleString()} stars`}
+                          >
+                            <StarIcon className="size-3.5" aria-hidden />
                             {repo.stargazers_count.toLocaleString()}
                           </span>
-                          <span className="inline-flex items-center gap-1">
-                            <GitForkIcon className="size-2.5 sm:size-3" />
+                          <span
+                            className="inline-flex items-center gap-1"
+                            aria-label={`${repo.forks_count.toLocaleString()} forks`}
+                          >
+                            <GitForkIcon className="size-3.5" aria-hidden />
                             {repo.forks_count.toLocaleString()}
                           </span>
                         </div>
-                      </div>
-                    </li>
+                      </td>
+
+                      <td
+                        className="whitespace-nowrap px-4 py-3.5 text-xs text-muted-foreground"
+                        suppressHydrationWarning
+                      >
+                        {lastActivity ? format(lastActivity, "MMM d, yyyy") : "—"}
+                      </td>
+
+                      <td className="px-4 py-3.5 text-right">
+                        <button
+                          type="button"
+                          onClick={() => connect(repo)}
+                          disabled={connecting !== null || pending}
+                          aria-label={`Connect ${repo.full_name}`}
+                          className="shrink-0 rounded-xl bg-blue-600 px-3.5 py-1.5 text-xs font-normal text-white transition-colors hover:bg-blue-700 disabled:opacity-50"
+                        >
+                          {isConnecting ? "Connecting…" : "Connect"}
+                        </button>
+                      </td>
+                    </tr>
                   )
                 })}
-              </ol>
-            </section>
-          ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
     </div>
